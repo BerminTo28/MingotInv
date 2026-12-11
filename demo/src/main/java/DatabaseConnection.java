@@ -1,4 +1,3 @@
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -29,20 +28,22 @@ public class DatabaseConnection {
     }
 
     private void initialiserDataSource() {
-System.out.println("=== CONFIGURATION MYSQL ===");
-System.out.println("MYSQL_ADDON_HOST présent : "
-        + (System.getenv("MYSQL_ADDON_HOST") != null));
-System.out.println("MYSQL_ADDON_DB présent : "
-        + (System.getenv("MYSQL_ADDON_DB") != null));
-System.out.println("MYSQL_ADDON_USER présent : "
-        + (System.getenv("MYSQL_ADDON_USER") != null));
-System.out.println("MYSQL_ADDON_PASSWORD présent : "
-        + (System.getenv("MYSQL_ADDON_PASSWORD") != null));
+
+        System.out.println("=== CONFIGURATION MYSQL ===");
+        System.out.println("MYSQL_ADDON_HOST présent : "
+                + (System.getenv("MYSQL_ADDON_HOST") != null));
+        System.out.println("MYSQL_ADDON_DB présent : "
+                + (System.getenv("MYSQL_ADDON_DB") != null));
+        System.out.println("MYSQL_ADDON_USER présent : "
+                + (System.getenv("MYSQL_ADDON_USER") != null));
+        System.out.println("MYSQL_ADDON_PASSWORD présent : "
+                + (System.getenv("MYSQL_ADDON_PASSWORD") != null));
+
         Properties props = chargerProperties();
 
-        boolean cleverCloud =
-                "true".equalsIgnoreCase(System.getenv("CC_IS_PLATFORM"))
-                || "true".equalsIgnoreCase(System.getenv("CLEVER_CLOUD"));
+        // ✅ DÉTECTION CLEVER CLOUD : présence de MYSQL_ADDON_HOST
+        String addonHost = System.getenv("MYSQL_ADDON_HOST");
+        boolean cleverCloud = addonHost != null && !addonHost.isBlank();
 
         String jdbcUrl;
         String username;
@@ -51,7 +52,7 @@ System.out.println("MYSQL_ADDON_PASSWORD présent : "
 
         if (cleverCloud) {
 
-            String host = obligatoire("MYSQL_ADDON_HOST");
+            String host = addonHost.trim();
             String port = valeur("MYSQL_ADDON_PORT", "3306");
             String dbName = obligatoire("MYSQL_ADDON_DB");
             username = obligatoire("MYSQL_ADDON_USER");
@@ -64,7 +65,7 @@ System.out.println("MYSQL_ADDON_PASSWORD présent : "
                     + "&connectTimeout=15000"
                     + "&socketTimeout=30000";
 
-            source = "Clever Cloud";
+            source = "Clever Cloud (MYSQL_ADDON_*)";
 
         } else {
 
@@ -197,8 +198,7 @@ System.out.println("MYSQL_ADDON_PASSWORD présent : "
                         .getResourceAsStream("database.properties")) {
 
             if (input == null) {
-                System.out.println(
-                        "database.properties absent.");
+                System.out.println("database.properties absent.");
                 return props;
             }
 
