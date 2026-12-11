@@ -1,0 +1,10 @@
+﻿#!/bin/sh
+echo "Verification pre-commit..."
+FORBIDDEN=$(git diff --cached --name-only | grep -E "(^|/)(target|uploads)/" | head -5)
+if [ -n "$FORBIDDEN" ]; then
+    echo "ERREUR : Fichiers de build/uploads detectes :"
+    echo "$FORBIDDEN"
+    exit 1
+fi
+echo "Verifications passees."
+exit 0

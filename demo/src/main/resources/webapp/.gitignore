@@ -1,0 +1,25 @@
+# ── Build (Maven) ──
+target/
+demo/target/
+*.class
+*.jar
+*.war
+
+# ── Uploads / Données utilisateur ──
+uploads/
+dasip_uploads/
+
+# ── Configuration locale (Secrets, IDE, Clever Cloud) ──
+.clever.json
+.env
+.env.*
+database.properties
+*.properties.local
+.idea/
+*.iml
+.vscode/
+.settings/
+
+# ── Système ──
+.DS_Store
+Thumbs.db
