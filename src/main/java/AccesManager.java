@@ -1,50 +1,52 @@
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public class AccesManager {
 
-    private final AccesData accesData;
-
     public AccesManager() {
-        this.accesData = new AccesData();
+    }
+
+
+    private <T> T avec(Function<AccesData, T> operation) {
+        try (AccesData data = new AccesData()) {
+            return operation.apply(data);
+        }
     }
 
     public boolean ajouterAcces(Acces acces) {
-        return accesData.create(acces);
+        return avec(d -> d.create(acces));
     }
 
     public Acces obtenirAccesParId(String idTechnicien) {
-        return accesData.read(idTechnicien);
+        return avec(d -> d.read(idTechnicien));
     }
 
     public List<Acces> obtenirTousLesAcces() {
-        return accesData.readAll();
+        return avec(AccesData::readAll);
     }
 
     public boolean modifierAcces(String idTechnicien, Acces acces) {
-        return accesData.update(idTechnicien, acces);
+        return avec(d -> d.update(idTechnicien, acces));
     }
 
     public boolean supprimerAcces(String idTechnicien) {
-        return accesData.delete(idTechnicien);
+        return avec(d -> d.delete(idTechnicien));
     }
 
     public int compterAcces() {
-        return accesData.count();
+        return avec(AccesData::count);
     }
 
-
     public List<Acces> rechercherParPermission(String module, String permission) {
-        return accesData.readAll().stream()
+        return obtenirTousLesAcces().stream()
                 .filter(a -> a.hasPermission(module, permission))
                 .collect(Collectors.toList());
     }
 
-
     public List<Acces> rechercherParLecture(String module) {
         return rechercherParPermission(module, "read");
     }
-
 
     public List<Acces> rechercherParCreation(String module) {
         return rechercherParPermission(module, "create");
@@ -54,11 +56,9 @@ public class AccesManager {
         return rechercherParPermission(module, "modify");
     }
 
-
     public List<Acces> rechercherParSuppression(String module) {
         return rechercherParPermission(module, "delete");
     }
-
 
     public List<Acces> rechercherAccesAvecContrat() {
         return rechercherParLecture("contrat");
@@ -76,7 +76,6 @@ public class AccesManager {
         return rechercherParModification("investissements");
     }
 
-
     public List<Acces> rechercherAccesAvecAssignations() {
         return rechercherParLecture("assignations");
     }
@@ -89,7 +88,6 @@ public class AccesManager {
         return rechercherParModification("assignations");
     }
 
-
     public List<Acces> rechercherAccesAvecAssignationsDelete() {
         return rechercherParSuppression("assignations");
     }
@@ -100,26 +98,21 @@ public class AccesManager {
         return acces != null && acces.hasPermission(module, permission);
     }
 
-
     public boolean utilisateurALecture(String idTechnicien, String module) {
         return utilisateurAPermission(idTechnicien, module, "read");
     }
-
 
     public boolean utilisateurACreation(String idTechnicien, String module) {
         return utilisateurAPermission(idTechnicien, module, "create");
     }
 
-
     public boolean utilisateurAModification(String idTechnicien, String module) {
         return utilisateurAPermission(idTechnicien, module, "modify");
     }
 
-
     public boolean utilisateurASuppression(String idTechnicien, String module) {
         return utilisateurAPermission(idTechnicien, module, "delete");
     }
-
 
     public boolean utilisateurPeutVoirAssignations(String idTechnicien) {
         return utilisateurALecture(idTechnicien, "assignations");
@@ -140,14 +133,17 @@ public class AccesManager {
     public boolean utilisateurPeutVoirRapports(String idTechnicien) {
         return utilisateurALecture(idTechnicien, "rapports");
     }
+
     public boolean utilisateurAAccesModule(String idTechnicien, String module) {
         return utilisateurALecture(idTechnicien, module);
     }
 
 
     public boolean utilisateurAEcriture(String idTechnicien, String module) {
-        return utilisateurACreation(idTechnicien, module) ||
-               utilisateurAModification(idTechnicien, module) ||
-               utilisateurASuppression(idTechnicien, module);
+        Acces acces = obtenirAccesParId(idTechnicien);
+        return acces != null
+                && (acces.hasPermission(module, "create")
+                 || acces.hasPermission(module, "modify")
+                 || acces.hasPermission(module, "delete"));
     }
 }
