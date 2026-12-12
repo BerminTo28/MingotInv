@@ -1,134 +1,183 @@
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
+/**
+ * Accès aux droits (table "acces").
+ *
+ * - Sans état : une connexion est empruntée au pool HikariCP pour chaque
+ *   opération puis rendue (plus de connexion retenue à vie).
+ * - Toutes les valeurs passent par des requêtes paramétrées ; les noms de
+ *   colonnes viennent uniquement de la liste MODULES, validée au chargement.
+ * - Une panne technique lève AccesDataException : elle n'est plus confondue
+ *   avec "aucun accès".
+ */
 public class AccesData implements AutoCloseable {
 
     private static final Logger LOGGER =
             Logger.getLogger(AccesData.class.getName());
 
-    private final Connection connection;
+    private static final int QUERY_TIMEOUT_SECONDS = 10;
+    private static final int MAX_ID_LENGTH = 254;
+    private static final Pattern SQL_IDENTIFIER =
+            Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,63}$");
 
-    /*
-     * true  : connexion obtenue directement depuis HikariCP.
-     * false : connexion injectée par une autre classe.
-     */
-    private final boolean ownsConnection;
+    private static final List<String> MODULES = List.of(
+            "dashboard", "projets", "investissements", "techniciendossiers",
+            "reamenagements", "rapports", "analyses", "contrat", "maphaiti",
+            "tableaudonnees", "moduletcd", "previsions", "performances",
+            "guideconformite", "ficheretour", "loadtz",
+            "rapportsreamenagements", "financementexterne", "assignations",
+            "messagerie", "theme", "activites", "bailleurs", "ministeres",
+            "departements", "noms", "coutannuelactivite", "rapportActivites",
+            "rapportdasip"
+    );
 
-    private static final String[] MODULES = {
-        "dashboard",
-        "projets",
-        "investissements",
-        "techniciendossiers",
-        "reamenagements",
-        "rapports",
-        "analyses",
-        "contrat",
-        "maphaiti",
-        "tableaudonnees",
-        "moduletcd",
-        "previsions",
-        "performances",
-        "guideconformite",
-        "ficheretour",
-        "loadtz",
-        "rapportsreamenagements",
-        "financementexterne",
-        "assignations",
-        "messagerie",
-        "theme",
-        "activites",
-        "bailleurs",
-        "ministeres",
-        "departements",
-        "noms",
-        "coutannuelactivite",
-        "rapportActivites",
-        "rapportdasip"
-    };
+    // SQL construit une seule fois, à partir de noms validés
+    private static final String COLUMNS;
+    private static final String SELECT_ONE_SQL;
+    private static final String SELECT_ALL_SQL;
+    private static final String INSERT_SQL;
+    private static final String UPDATE_SQL;
 
-    // ============================================================
-    // CONSTRUCTEUR : CONNEXION HIKARICP
-    // ============================================================
+    static {
+        StringBuilder cols = new StringBuilder("mail_technicien, accesConnexion");
+        StringBuilder set = new StringBuilder("accesConnexion = ?");
+        StringBuilder marks = new StringBuilder("?, ?");
+
+        for (String module : MODULES) {
+            String column = module + "Access";
+            if (!SQL_IDENTIFIER.matcher(column).matches()) {
+                throw new ExceptionInInitializerError(
+                        "Nom de colonne invalide : " + column);
+            }
+            cols.append(", ").append(column);
+            set.append(", ").append(column).append(" = ?");
+            marks.append(", ?");
+        }
+
+        COLUMNS = cols.toString();
+        SELECT_ONE_SQL = "SELECT " + COLUMNS
+                + " FROM acces WHERE mail_technicien = ?";
+        SELECT_ALL_SQL = "SELECT " + COLUMNS + " FROM acces";
+        INSERT_SQL = "INSERT INTO acces (" + COLUMNS + ") VALUES ("
+                + marks + ")";
+        UPDATE_SQL = "UPDATE acces SET " + set
+                + " WHERE mail_technicien = ?";
+    }
+
+    /** Erreur technique (base indisponible...), distincte de "aucun accès". */
+    public static class AccesDataException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        public AccesDataException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    @FunctionalInterface
+    private interface SqlWork<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
+    /** null = on emprunte une connexion au pool à chaque opération. */
+    private final Connection externalConnection;
 
     public AccesData() {
-
-        try {
-            this.connection =
-                    DatabaseConnection.getInstance().getConnection();
-
-            if (this.connection == null) {
-                throw new SQLException(
-                        "La connexion à la base de données est nulle.");
-            }
-
-            this.ownsConnection = true;
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Impossible d'obtenir la connexion à la base de données.",
-                    e
-            );
-
-            throw new RuntimeException(
-                    "Impossible d'obtenir la connexion à la base de données.",
-                    e
-            );
-        }
+        this.externalConnection = null;
     }
 
-    // ============================================================
-    // CONSTRUCTEUR : CONNEXION INJECTÉE
-    // ============================================================
-
+    /**
+     * Mode transaction : la connexion appartient à l'appelant, qui la ferme.
+     * À n'utiliser que si nécessaire.
+     */
     public AccesData(Connection connection) {
-
-        if (connection == null) {
-            throw new IllegalArgumentException(
-                    "La connexion SQL ne peut pas être nulle.");
-        }
-
-        this.connection = connection;
-        this.ownsConnection = false;
+        this.externalConnection = Objects.requireNonNull(
+                connection, "La connexion SQL ne peut pas être nulle.");
     }
 
-    // ============================================================
-    // FERMETURE DE LA CONNEXION
-    // ============================================================
-
+    /** Conservé pour compatibilité (try-with-resources) : rien à fermer. */
     @Override
     public void close() {
+        // Les connexions sont rendues au pool après chaque opération.
+    }
 
-        if (!ownsConnection) {
-            return;
-        }
+    // ============================================================
+    // EXÉCUTION AVEC CONNEXION COURTE
+    // ============================================================
 
-        try {
-            if (connection != null && !connection.isClosed()) {
-                connection.close();
-
-                LOGGER.fine(
-                        "Connexion AccesData libérée vers le pool HikariCP."
-                );
+    private <T> T execute(String action, SqlWork<T> work) {
+        if (externalConnection != null) {
+            try {
+                return work.run(externalConnection);
+            } catch (SQLException e) {
+                throw erreur(action, e);
             }
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.WARNING,
-                    "Erreur lors de la libération de la connexion AccesData.",
-                    e
-            );
         }
+
+        try (Connection connection =
+                     DatabaseConnection.getInstance().getConnection()) {
+            return work.run(connection);
+        } catch (SQLException e) {
+            throw erreur(action, e);
+        }
+    }
+
+    private AccesDataException erreur(String action, SQLException e) {
+        LOGGER.log(Level.SEVERE, "Erreur SQL (" + action + ")", e);
+        // Message générique : aucun détail interne vers l'appelant
+        return new AccesDataException(
+                "Base de données indisponible (" + action + ")", e);
+    }
+
+    private static PreparedStatement prepare(Connection c, String sql)
+            throws SQLException {
+        PreparedStatement ps = c.prepareStatement(sql);
+        ps.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+        return ps;
+    }
+
+    // ============================================================
+    // VALIDATION / LOGS SÛRS
+    // ============================================================
+
+    /** Retourne l'identifiant nettoyé, ou null s'il est invalide. */
+    private static String normaliserId(String id) {
+        if (id == null) {
+            return null;
+        }
+        String s = id.trim();
+        if (s.isEmpty() || s.length() > MAX_ID_LENGTH) {
+            return null;
+        }
+        return s;
+    }
+
+    /** Évite l'injection de lignes dans les logs. */
+    private static String sur(String valeur) {
+        if (valeur == null) {
+            return "null";
+        }
+        String s = valeur.replaceAll("[\\r\\n\\t]", "_");
+        return s.length() > 100 ? s.substring(0, 100) + "..." : s;
+    }
+
+    private static int masqueValide(int mask, String module) {
+        if (mask < 0) {
+            LOGGER.log(Level.WARNING,
+                    "Masque négatif ignoré pour le module {0}", module);
+            return 0;
+        }
+        return mask;
     }
 
     // ============================================================
@@ -136,137 +185,65 @@ public class AccesData implements AutoCloseable {
     // ============================================================
 
     public boolean create(Acces acces) {
-
-        if (acces == null
-                || acces.getIdTechnicien() == null
-                || acces.getIdTechnicien().isBlank()) {
-
-            LOGGER.warning(
-                    "create() : acces ou idTechnicien null/vide."
-            );
-
+        String id = acces == null ? null : normaliserId(acces.getIdTechnicien());
+        if (id == null) {
+            LOGGER.warning("create() : acces ou idTechnicien invalide.");
             return false;
         }
 
-        String columns = buildColumnsList();
+        return execute("create", c -> {
+            try (PreparedStatement ps = prepare(c, INSERT_SQL)) {
+                int idx = 1;
+                ps.setString(idx++, id);
+                ps.setBoolean(idx++, acces.isAccesConnexion());
+                for (String module : MODULES) {
+                    ps.setInt(idx++, masqueValide(
+                            getMaskForModule(acces, module), module));
+                }
 
-        String placeholders =
-                buildPlaceholders(MODULES.length + 2);
+                boolean ok = ps.executeUpdate() > 0;
+                if (ok) {
+                    LOGGER.log(Level.INFO, "Accès insérés pour {0}", sur(id));
+                }
+                return ok;
 
-        String sql = "INSERT INTO acces (" + columns
-                + ") VALUES (" + placeholders + ")";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql)) {
-
-            int idx = 1;
-
-            ps.setString(
-                    idx++,
-                    acces.getIdTechnicien().trim()
-            );
-
-            ps.setBoolean(
-                    idx++,
-                    acces.isAccesConnexion()
-            );
-
-            for (String module : MODULES) {
-
-                int mask = getMaskForModule(acces, module);
-
-                ps.setInt(idx++, mask);
-
-                LOGGER.log(
-                        Level.FINE,
-                        "CREATE permission module={0}, mask={1}",
-                        new Object[]{module, mask}
-                );
+            } catch (SQLIntegrityConstraintViolationException e) {
+                LOGGER.log(Level.WARNING,
+                        "Accès déjà existants pour {0}", sur(id));
+                return false;
             }
-
-            int rows = ps.executeUpdate();
-
-            if (rows > 0) {
-
-                LOGGER.log(
-                        Level.INFO,
-                        "Accès insérés pour {0}",
-                        acces.getIdTechnicien()
-                );
-
-                LOGGER.fine(acces.getPermissionsSummary());
-
-                return true;
-            }
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de l'insertion des accès pour "
-                            + acces.getIdTechnicien(),
-                    e
-            );
-        }
-
-        return false;
+        });
     }
 
     // ============================================================
     // READ
     // ============================================================
 
+    /**
+     * @return les accès, ou null si l'utilisateur n'a AUCUN enregistrement.
+     * @throws AccesDataException en cas de panne technique
+     */
     public Acces read(String idTechnicien) {
-
-        if (idTechnicien == null || idTechnicien.isBlank()) {
+        String id = normaliserId(idTechnicien);
+        if (id == null) {
             return null;
         }
 
-        String sql = "SELECT " + buildColumnsList()
-                + " FROM acces WHERE mail_technicien = ?";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql)) {
-
-            ps.setString(1, idTechnicien.trim());
-
-            try (ResultSet rs = ps.executeQuery()) {
-
-                if (rs.next()) {
-
-                    Acces acces = mapResultSetToAcces(rs);
-
-                    LOGGER.log(
-                            Level.INFO,
-                            "Accès chargés pour {0}",
-                            idTechnicien
-                    );
-
-                    LOGGER.fine(acces.getPermissionsSummary());
-
-                    return acces;
+        return execute("read", c -> {
+            try (PreparedStatement ps = prepare(c, SELECT_ONE_SQL)) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        LOGGER.log(Level.INFO,
+                                "Accès chargés pour {0}", sur(id));
+                        return mapResultSetToAcces(rs);
+                    }
+                    LOGGER.log(Level.INFO,
+                            "Aucun accès trouvé pour {0}", sur(id));
+                    return null;
                 }
-
-                LOGGER.log(
-                        Level.INFO,
-                        "Aucun accès trouvé pour {0}",
-                        idTechnicien
-                );
-
-                return null;
             }
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de la lecture des accès pour "
-                            + idTechnicien,
-                    e
-            );
-
-            return null;
-        }
+        });
     }
 
     // ============================================================
@@ -274,36 +251,18 @@ public class AccesData implements AutoCloseable {
     // ============================================================
 
     public List<Acces> readAll() {
-
-        List<Acces> list = new ArrayList<>();
-
-        String sql =
-                "SELECT " + buildColumnsList() + " FROM acces";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
-                list.add(mapResultSetToAcces(rs));
+        return execute("readAll", c -> {
+            List<Acces> list = new ArrayList<>();
+            try (PreparedStatement ps = prepare(c, SELECT_ALL_SQL);
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapResultSetToAcces(rs));
+                }
             }
-
-            LOGGER.log(
-                    Level.INFO,
-                    "{0} enregistrement(s) d'accès chargé(s).",
-                    list.size()
-            );
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de la lecture de tous les accès.",
-                    e
-            );
-        }
-
-        return list;
+            LOGGER.log(Level.INFO,
+                    "{0} enregistrement(s) d'accès chargé(s).", list.size());
+            return list;
+        });
     }
 
     // ============================================================
@@ -311,90 +270,34 @@ public class AccesData implements AutoCloseable {
     // ============================================================
 
     public boolean update(String idTechnicien, Acces acces) {
-
-        if (idTechnicien == null
-                || idTechnicien.isBlank()
-                || acces == null) {
-
-            LOGGER.warning(
-                    "update() : idTechnicien ou acces null/vide."
-            );
-
+        String id = normaliserId(idTechnicien);
+        if (id == null || acces == null) {
+            LOGGER.warning("update() : idTechnicien ou acces invalide.");
             return false;
         }
 
-        StringBuilder setClause =
-                new StringBuilder("accesConnexion = ?");
+        return execute("update", c -> {
+            try (PreparedStatement ps = prepare(c, UPDATE_SQL)) {
+                int idx = 1;
+                ps.setBoolean(idx++, acces.isAccesConnexion());
+                for (String module : MODULES) {
+                    ps.setInt(idx++, masqueValide(
+                            getMaskForModule(acces, module), module));
+                }
+                ps.setString(idx, id);
 
-        for (String module : MODULES) {
-            setClause.append(", ")
-                    .append(module)
-                    .append("Access = ?");
-        }
-
-        String sql = "UPDATE acces SET " + setClause
-                + " WHERE mail_technicien = ?";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql)) {
-
-            int idx = 1;
-
-            ps.setBoolean(
-                    idx++,
-                    acces.isAccesConnexion()
-            );
-
-            for (String module : MODULES) {
-
-                int mask = getMaskForModule(acces, module);
-
-                ps.setInt(idx++, mask);
-
-                LOGGER.log(
-                        Level.FINE,
-                        "UPDATE permission module={0}, mask={1}",
-                        new Object[]{module, mask}
-                );
+                boolean ok = ps.executeUpdate() > 0;
+                if (ok) {
+                    LOGGER.log(Level.INFO,
+                            "Accès mis à jour pour {0}", sur(id));
+                } else {
+                    LOGGER.log(Level.WARNING,
+                            "Aucun enregistrement mis à jour pour {0}",
+                            sur(id));
+                }
+                return ok;
             }
-
-            ps.setString(
-                    idx,
-                    idTechnicien.trim()
-            );
-
-            int rows = ps.executeUpdate();
-
-            if (rows > 0) {
-
-                LOGGER.log(
-                        Level.INFO,
-                        "Accès mis à jour pour {0}",
-                        idTechnicien
-                );
-
-                LOGGER.fine(acces.getPermissionsSummary());
-
-                return true;
-            }
-
-            LOGGER.log(
-                    Level.WARNING,
-                    "Aucun enregistrement mis à jour pour {0}",
-                    idTechnicien
-            );
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de la mise à jour des accès pour "
-                            + idTechnicien,
-                    e
-            );
-        }
-
-        return false;
+        });
     }
 
     // ============================================================
@@ -402,49 +305,28 @@ public class AccesData implements AutoCloseable {
     // ============================================================
 
     public boolean delete(String idTechnicien) {
-
-        if (idTechnicien == null || idTechnicien.isBlank()) {
+        String id = normaliserId(idTechnicien);
+        if (id == null) {
             return false;
         }
 
-        String sql =
-                "DELETE FROM acces WHERE mail_technicien = ?";
+        return execute("delete", c -> {
+            try (PreparedStatement ps = prepare(c,
+                    "DELETE FROM acces WHERE mail_technicien = ?")) {
+                ps.setString(1, id);
 
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql)) {
-
-            ps.setString(1, idTechnicien.trim());
-
-            int rows = ps.executeUpdate();
-
-            if (rows > 0) {
-
-                LOGGER.log(
-                        Level.INFO,
-                        "Accès supprimés pour {0}",
-                        idTechnicien
-                );
-
-                return true;
+                boolean ok = ps.executeUpdate() > 0;
+                if (ok) {
+                    LOGGER.log(Level.INFO,
+                            "Accès supprimés pour {0}", sur(id));
+                } else {
+                    LOGGER.log(Level.WARNING,
+                            "Aucun enregistrement à supprimer pour {0}",
+                            sur(id));
+                }
+                return ok;
             }
-
-            LOGGER.log(
-                    Level.WARNING,
-                    "Aucun enregistrement à supprimer pour {0}",
-                    idTechnicien
-            );
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de la suppression des accès pour "
-                            + idTechnicien,
-                    e
-            );
-        }
-
-        return false;
+        });
     }
 
     // ============================================================
@@ -452,141 +334,62 @@ public class AccesData implements AutoCloseable {
     // ============================================================
 
     public int count() {
-
-        String sql = "SELECT COUNT(*) FROM acces";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            if (rs.next()) {
-                return rs.getInt(1);
+        return execute("count", c -> {
+            try (PreparedStatement ps =
+                         prepare(c, "SELECT COUNT(*) FROM acces");
+                 ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
             }
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors du comptage des accès.",
-                    e
-            );
-        }
-
-        return 0;
+        });
     }
 
     // ============================================================
-    // MAPPING ResultSet → Acces
+    // MAPPING ResultSet -> Acces
     // ============================================================
 
-    private Acces mapResultSetToAcces(ResultSet rs)
-            throws SQLException {
+    private Acces mapResultSetToAcces(ResultSet rs) throws SQLException {
 
         Acces acces = new Acces();
-
         AccesModules m = acces.getModules();
 
-        acces.setIdTechnicien(
-                rs.getString("mail_technicien")
-        );
-
-        acces.setAccesConnexion(
-                rs.getBoolean("accesConnexion")
-        );
+        acces.setIdTechnicien(rs.getString("mail_technicien"));
+        acces.setAccesConnexion(rs.getBoolean("accesConnexion"));
 
         m.setDashboardAccess(rs.getInt("dashboardAccess"));
         m.setProjetsAccess(rs.getInt("projetsAccess"));
         m.setInvestissementsAccess(rs.getInt("investissementsAccess"));
-
-        m.setTechnicienDossiersAccess(
-                rs.getInt("techniciendossiersAccess")
-        );
-
-        m.setReamenagementsAccess(
-                rs.getInt("reamenagementsAccess")
-        );
-
+        m.setTechnicienDossiersAccess(rs.getInt("techniciendossiersAccess"));
+        m.setReamenagementsAccess(rs.getInt("reamenagementsAccess"));
         m.setRapportsAccess(rs.getInt("rapportsAccess"));
         m.setAnalysesAccess(rs.getInt("analysesAccess"));
         m.setContratAccess(rs.getInt("contratAccess"));
-
         m.setBailleursAccess(rs.getInt("bailleursAccess"));
         m.setMinisteresAccess(rs.getInt("ministeresAccess"));
         m.setDepartementsAccess(rs.getInt("departementsAccess"));
-
         m.setMapHaitiAccess(rs.getInt("maphaitiAccess"));
-
-        m.setTableauDonneesAccess(
-                rs.getInt("tableaudonneesAccess")
-        );
-
+        m.setTableauDonneesAccess(rs.getInt("tableaudonneesAccess"));
         m.setModuleTCDAccess(rs.getInt("moduletcdAccess"));
-
-        m.setModulePrevisionsAccess(
-                rs.getInt("previsionsAccess")
-        );
-
-        m.setModulePerformancesTechniciensAccess(
-                rs.getInt("performancesAccess")
-        );
-
-        m.setModuleGuideConformite(
-                rs.getInt("guideconformiteAccess")
-        );
-
-        m.setModuleFicheRetour(
-                rs.getInt("ficheretourAccess")
-        );
-
-        m.setModuleLoadtz(
-                rs.getInt("loadtzAccess")
-        );
-
-        m.setModuleRapportsReamenagements(
-                rs.getInt("rapportsreamenagementsAccess")
-        );
-
-        m.setModuleFinancementExterne(
-                rs.getInt("financementexterneAccess")
-        );
-
-        m.setModuleAssignations(
-                rs.getInt("assignationsAccess")
-        );
-
-        m.setAccesModuleMessagerie(
-                rs.getInt("messagerieAccess")
-        );
-
-        m.setModuleThemeAccess(
-                rs.getInt("themeAccess")
-        );
-
-        m.setActivitesAccess(
-                rs.getInt("activitesAccess")
-        );
-
-        m.setNomProjetAccess(
-                rs.getInt("nomsAccess")
-        );
-
-        m.setCoutAnnuelActiviteAccess(
-                rs.getInt("coutannuelactiviteAccess")
-        );
-
-        m.setModuleRapportDasipAccess(
-                rs.getInt("rapportdasipAccess")
-        );
-
-        m.setModuleRapportActivites(
-                rs.getInt("rapportActivitesAccess")
-        );
+        m.setModulePrevisionsAccess(rs.getInt("previsionsAccess"));
+        m.setModulePerformancesTechniciensAccess(rs.getInt("performancesAccess"));
+        m.setModuleGuideConformite(rs.getInt("guideconformiteAccess"));
+        m.setModuleFicheRetour(rs.getInt("ficheretourAccess"));
+        m.setModuleLoadtz(rs.getInt("loadtzAccess"));
+        m.setModuleRapportsReamenagements(rs.getInt("rapportsreamenagementsAccess"));
+        m.setModuleFinancementExterne(rs.getInt("financementexterneAccess"));
+        m.setModuleAssignations(rs.getInt("assignationsAccess"));
+        m.setAccesModuleMessagerie(rs.getInt("messagerieAccess"));
+        m.setModuleThemeAccess(rs.getInt("themeAccess"));
+        m.setActivitesAccess(rs.getInt("activitesAccess"));
+        m.setNomProjetAccess(rs.getInt("nomsAccess"));
+        m.setCoutAnnuelActiviteAccess(rs.getInt("coutannuelactiviteAccess"));
+        m.setModuleRapportDasipAccess(rs.getInt("rapportdasipAccess"));
+        m.setModuleRapportActivites(rs.getInt("rapportActivitesAccess"));
 
         return acces;
     }
 
     // ============================================================
-    // MAPPING MODULE → MASQUE
+    // MAPPING MODULE -> MASQUE
     // ============================================================
 
     private int getMaskForModule(Acces acces, String module) {
@@ -594,249 +397,100 @@ public class AccesData implements AutoCloseable {
         AccesModules m = acces.getModules();
 
         return switch (module) {
-
-            case "dashboard" ->
-                    m.getDashboardAccess();
-
-            case "projets" ->
-                    m.getProjetsAccess();
-
-            case "activites" ->
-                    m.getActivitesAccess();
-
-            case "investissements" ->
-                    m.getInvestissementsAccess();
-
-            case "techniciendossiers" ->
-                    m.getTechnicienDossiersAccess();
-
-            case "reamenagements" ->
-                    m.getReamenagementsAccess();
-
-            case "rapports" ->
-                    m.getRapportsAccess();
-
-            case "analyses" ->
-                    m.getAnalysesAccess();
-
-            case "contrat" ->
-                    m.getContratAccess();
-
-            case "bailleurs" ->
-                    m.getBailleursAccess();
-
-            case "ministeres" ->
-                    m.getMinisteresAccess();
-
-            case "departements" ->
-                    m.getDepartementsAccess();
-
-            case "maphaiti" ->
-                    m.getMapHaitiAccess();
-
-            case "tableaudonnees" ->
-                    m.getTableauDonneesAccess();
-
-            case "moduletcd" ->
-                    m.getModuleTCDAccess();
-
-            case "previsions" ->
-                    m.getModulePrevisionsAccess();
-
-            case "performances" ->
-                    m.getModulePerformancesTechniciensAccess();
-
-            case "guideconformite" ->
-                    m.getModuleGuideConformite();
-
-            case "ficheretour" ->
-                    m.getModuleFicheRetour();
-
-            case "loadtz" ->
-                    m.getModuleLoadtz();
-
-            case "rapportsreamenagements" ->
-                    m.getModuleRapportsReamenagements();
-
-            case "financementexterne" ->
-                    m.getModuleFinancementExterne();
-
-            case "assignations" ->
-                    m.getModuleAssignations();
-
-            case "messagerie" ->
-                    m.getAccesModuleMessagerie();
-
-            case "theme" ->
-                    m.getModuleThemeAccess();
-
-            case "noms" ->
-                    m.getNomProjetAccess();
-
-            case "coutannuelactivite" ->
-                    m.getCoutAnnuelActiviteAccess();
-
-            case "rapportActivites" ->
-                    m.getModuleRapportActivites();
-
-            case "rapportdasip" ->
-                    m.getModuleRapportDasipAccess();
-
+            case "dashboard" -> m.getDashboardAccess();
+            case "projets" -> m.getProjetsAccess();
+            case "activites" -> m.getActivitesAccess();
+            case "investissements" -> m.getInvestissementsAccess();
+            case "techniciendossiers" -> m.getTechnicienDossiersAccess();
+            case "reamenagements" -> m.getReamenagementsAccess();
+            case "rapports" -> m.getRapportsAccess();
+            case "analyses" -> m.getAnalysesAccess();
+            case "contrat" -> m.getContratAccess();
+            case "bailleurs" -> m.getBailleursAccess();
+            case "ministeres" -> m.getMinisteresAccess();
+            case "departements" -> m.getDepartementsAccess();
+            case "maphaiti" -> m.getMapHaitiAccess();
+            case "tableaudonnees" -> m.getTableauDonneesAccess();
+            case "moduletcd" -> m.getModuleTCDAccess();
+            case "previsions" -> m.getModulePrevisionsAccess();
+            case "performances" -> m.getModulePerformancesTechniciensAccess();
+            case "guideconformite" -> m.getModuleGuideConformite();
+            case "ficheretour" -> m.getModuleFicheRetour();
+            case "loadtz" -> m.getModuleLoadtz();
+            case "rapportsreamenagements" -> m.getModuleRapportsReamenagements();
+            case "financementexterne" -> m.getModuleFinancementExterne();
+            case "assignations" -> m.getModuleAssignations();
+            case "messagerie" -> m.getAccesModuleMessagerie();
+            case "theme" -> m.getModuleThemeAccess();
+            case "noms" -> m.getNomProjetAccess();
+            case "coutannuelactivite" -> m.getCoutAnnuelActiviteAccess();
+            case "rapportActivites" -> m.getModuleRapportActivites();
+            case "rapportdasip" -> m.getModuleRapportDasipAccess();
             default -> {
-                LOGGER.warning(
-                        "Module non reconnu dans getMaskForModule() : "
-                                + module
-                );
-
+                LOGGER.log(Level.WARNING,
+                        "Module non reconnu dans getMaskForModule() : {0}",
+                        module);
                 yield 0;
             }
         };
     }
 
     // ============================================================
-    // MIGRATION
+    // MIGRATION (à appeler au démarrage uniquement)
     // ============================================================
 
     public void migrerTable() {
+        execute("migration", c -> {
+            try (Statement stmt = c.createStatement()) {
 
-        try (Statement stmt = connection.createStatement()) {
-
-            for (String module : MODULES) {
-
-                String columnName = module + "Access";
+                for (String module : MODULES) {
+                    String columnName = module + "Access"; // validé au chargement
+                    try {
+                        if (!columnExists(c, "acces", columnName)) {
+                            stmt.executeUpdate("ALTER TABLE acces ADD COLUMN `"
+                                    + columnName + "` INT NOT NULL DEFAULT 0");
+                            LOGGER.log(Level.INFO,
+                                    "Colonne {0} ajoutée à la table acces.",
+                                    columnName);
+                        }
+                    } catch (SQLException e) {
+                        LOGGER.log(Level.SEVERE,
+                                "Erreur lors de l'ajout de la colonne "
+                                        + columnName, e);
+                    }
+                }
 
                 try {
-
-                    if (!columnExists("acces", columnName)) {
-
+                    if (columnExists(c, "acces", "guideConformite")) {
                         stmt.executeUpdate(
-                                "ALTER TABLE acces ADD COLUMN "
-                                        + columnName
-                                        + " INT DEFAULT 0"
-                        );
-
-                        LOGGER.log(
-                                Level.INFO,
-                                "Colonne {0} ajoutée à la table acces.",
-                                columnName
-                        );
+                                "UPDATE acces SET guideconformiteAccess = "
+                                + "CASE WHEN guideConformite = TRUE "
+                                + "THEN 1 ELSE 0 END "
+                                + "WHERE guideconformiteAccess = 0");
+                        LOGGER.info("Migration guideConformite effectuée.");
                     }
-
                 } catch (SQLException e) {
-
-                    LOGGER.log(
-                            Level.SEVERE,
-                            "Erreur lors de l'ajout de la colonne "
-                                    + columnName,
-                            e
-                    );
-                }
-            }
-
-            try {
-
-                if (columnExists("acces", "guideConformite")) {
-
-                    stmt.executeUpdate(
-                            "UPDATE acces SET guideconformiteAccess = "
-                                    + "CASE WHEN guideConformite = TRUE "
-                                    + "THEN 1 ELSE 0 END "
-                                    + "WHERE guideconformiteAccess = 0"
-                    );
-
-                    LOGGER.info(
-                            "Migration guideConformite -> "
-                                    + "guideconformiteAccess effectuée."
-                    );
+                    LOGGER.log(Level.WARNING,
+                            "Erreur lors de la migration guideConformite.", e);
                 }
 
-            } catch (SQLException e) {
-
-                LOGGER.log(
-                        Level.WARNING,
-                        "Erreur lors de la migration guideConformite.",
-                        e
-                );
+                LOGGER.info("Migration de la table acces terminée.");
             }
-
-            LOGGER.info(
-                    "Migration de la table acces terminée."
-            );
-
-        } catch (SQLException e) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Erreur lors de la migration de la table acces.",
-                    e
-            );
-        }
+            return null;
+        });
     }
 
-    // ============================================================
-    // VÉRIFICATION EXISTENCE COLONNE
-    // ============================================================
-
-    private boolean columnExists(
-            String tableName,
-            String columnName
-    ) throws SQLException {
-
-        String sql =
-                "SELECT COUNT(*) FROM information_schema.COLUMNS "
+    private boolean columnExists(Connection c, String table, String column)
+            throws SQLException {
+        String sql = "SELECT COUNT(*) FROM information_schema.COLUMNS "
                 + "WHERE TABLE_SCHEMA = DATABASE() "
                 + "AND TABLE_NAME = ? AND COLUMN_NAME = ?";
-
-        try (PreparedStatement ps =
-                     connection.prepareStatement(sql)) {
-
-            ps.setString(1, tableName);
-            ps.setString(2, columnName);
-
+        try (PreparedStatement ps = prepare(c, sql)) {
+            ps.setString(1, table);
+            ps.setString(2, column);
             try (ResultSet rs = ps.executeQuery()) {
-
                 return rs.next() && rs.getInt(1) > 0;
             }
         }
-    }
-
-    // ============================================================
-    // CONSTRUCTION DES COLONNES SQL
-    // ============================================================
-
-    private String buildColumnsList() {
-
-        StringBuilder sb =
-                new StringBuilder("mail_technicien, accesConnexion");
-
-        for (String module : MODULES) {
-
-            sb.append(", ")
-                    .append(module)
-                    .append("Access");
-        }
-
-        return sb.toString();
-    }
-
-    // ============================================================
-    // CONSTRUCTION DES PARAMÈTRES SQL
-    // ============================================================
-
-    private String buildPlaceholders(int count) {
-
-        StringBuilder sb =
-                new StringBuilder(count * 3);
-
-        for (int i = 0; i < count; i++) {
-
-            if (i > 0) {
-                sb.append(", ");
-            }
-
-            sb.append("?");
-        }
-
-        return sb.toString();
     }
 }
