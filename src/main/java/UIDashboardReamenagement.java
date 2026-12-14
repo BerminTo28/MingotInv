@@ -222,7 +222,6 @@ public final class UIDashboardReamenagement {
         out.println("</tbody></table></div>");
         out.println("</div>");
 
-        // ---------- Footer ----------
         out.println("<div class=\"page-footer\">");
         out.println("<span>Connecté : <strong>"
                 + DashboardReamenagementOthers.esc(DashboardReamenagementOthers.safe(currentUser.getNom(), ""))
@@ -233,7 +232,6 @@ public final class UIDashboardReamenagement {
 
         out.println("</div>");
 
-        // ---------- Scripts ----------
         out.println("<script>");
         out.println("var D = " + jsonRoot + ";");
         out.println(JS);
@@ -267,14 +265,10 @@ public final class UIDashboardReamenagement {
         out.println("</div>");
     }
 
-    // ============================================================
-    //  CSS (Adapté pour s'ouvrir au maximum de la largeur de l'écran)
-    // ============================================================
     private static final String CSS = """
         *{box-sizing:border-box;margin:0;padding:0;}
         html,body{font-family:'Inter','Segoe UI',Arial,sans-serif;background:var(--bg-alt);color:var(--text);min-height:100vh;font-size:13px;width:100%;overflow-x:hidden;}
-        
-        /* 💡 Modifié : width: 100% et max-width: 100% pour occuper tout l'espace disponible */
+      
         .app-container{display:flex;flex-direction:column;width:100%;max-width:100%;margin:0;padding:12px 24px 20px;gap:14px;}
 
         .topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;
@@ -386,9 +380,7 @@ public final class UIDashboardReamenagement {
         @media(max-width:700px){.kpi-grid{grid-template-columns:1fr;} .filter-field,.filter-field.wide{flex:1 1 100%;}}
         """;
 
-    // ============================================================
-    //  JS
-    // ============================================================
+
     private static final String JS = """
         (function() {
           var css = getComputedStyle(document.documentElement);

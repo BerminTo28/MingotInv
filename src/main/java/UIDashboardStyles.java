@@ -13,9 +13,6 @@ public class UIDashboardStyles {
         return """
 <style>
 
-/* ============================================================
-   1. RESET ET VARIABLES GLOBALES
-   ============================================================ */
 
 *, *::before, *::after {
     margin: 0;
@@ -35,10 +32,6 @@ __CSS_VARS__
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
-
-/* ============================================================
-   2. DOCUMENT
-   ============================================================ */
 
 html,
 body {
@@ -73,10 +66,6 @@ select {
     font-family: inherit;
 }
 
-/* ============================================================
-   3. CONTENEUR PRINCIPAL
-   ============================================================ */
-
 .page {
     width: 100%;
     height: 100vh;
@@ -91,10 +80,6 @@ select {
 
     gap: 10px;
 }
-
-/* ============================================================
-   4. BARRE SUPÉRIEURE
-   ============================================================ */
 
 .top-bar {
     background: var(--card);
@@ -158,10 +143,6 @@ select {
         0 4px 0 var(--primaire-ombre),
         0 6px 16px color-mix(in srgb, var(--primaire) 35%, transparent);
 }
-
-/* ============================================================
-   5. FILTRES — UNE SEULE LIGNE
-   ============================================================ */
 
 .filters {
     display: flex;
@@ -272,9 +253,6 @@ select {
     transform: translateY(-1px);
 }
 
-/* ============================================================
-   6. BOUTON RÉINITIALISER
-   ============================================================ */
 
 .btn-filter-3d {
     display: inline-flex;
@@ -337,9 +315,6 @@ select {
         0 2px 6px color-mix(in srgb, var(--secondaire) 20%, transparent);
 }
 
-/* ============================================================
-   7. ESPACE PRINCIPAL DU DASHBOARD
-   ============================================================ */
 
 .dashboard {
     flex: 1;
@@ -368,10 +343,6 @@ select {
     border-radius: 4px;
 }
 
-/* ============================================================
-   8. ALERTES ET ERREURS
-   ============================================================ */
-
 .alert-error {
     display: none;
 
@@ -390,9 +361,6 @@ select {
     margin-bottom: 8px;
 }
 
-/* ============================================================
-   9. INDICATEURS KPI
-   ============================================================ */
 
 .kpi-row {
     display: grid;
@@ -511,9 +479,6 @@ select {
     font-weight: 500;
 }
 
-/* ============================================================
-   10. TABLEAU DES TOTAUX CONSOLIDÉS
-   ============================================================ */
 
 .kpi-table-card {
     background: var(--card);
@@ -629,10 +594,6 @@ select {
 .kpi-table tr.row-proj  td:first-child { border-left: 3px solid var(--primaire);   padding-left: 10px; }
 .kpi-table tr.row-per   td:first-child { border-left: 3px solid var(--tertiaire);  padding-left: 10px; }
 
-/* ============================================================
-   11. GRILLE DES GRAPHIQUES (12 colonnes)
-   ============================================================ */
-
 .charts-grid {
     display: grid;
 
@@ -713,9 +674,6 @@ select {
     color: var(--muted);
 }
 
-/* ============================================================
-   12. ZONE DE DESSIN DES GRAPHIQUES
-   ============================================================ */
 
 .chart-body {
     position: relative;
@@ -737,10 +695,6 @@ select {
     max-width: 100%;
     max-height: 100%;
 }
-
-/* ============================================================
-   13. ÉTATS VIDES
-   ============================================================ */
 
 .chart-empty {
     position: absolute;
@@ -805,10 +759,6 @@ select {
     z-index: 5;
 }
 
-/* ============================================================
-   14. ACCESSIBILITÉ ET INTERACTIONS
-   ============================================================ */
-
 button:focus-visible,
 select:focus-visible {
     outline: 3px solid color-mix(in srgb, var(--primaire) 45%, transparent);
@@ -826,9 +776,6 @@ select:focus-visible {
     }
 }
 
-/* ============================================================
-   15. RESPONSIVE : TABLETTES
-   ============================================================ */
 
 @media (max-width: 1100px) {
 
@@ -858,10 +805,6 @@ select:focus-visible {
     }
 }
 
-/* ============================================================
-   16. RESPONSIVE : PETITS ÉCRANS
-   ============================================================ */
-
 @media (max-width: 900px) {
 
     .kpi-row {
@@ -877,9 +820,6 @@ select:focus-visible {
     }
 }
 
-/* ============================================================
-   17. RESPONSIVE : MOBILES
-   ============================================================ */
 
 @media (max-width: 768px) {
 
@@ -938,10 +878,6 @@ select:focus-visible {
     }
 }
 
-/* ============================================================
-   18. RESPONSIVE : TRÈS PETITS ÉCRANS
-   ============================================================ */
-
 @media (max-width: 400px) {
 
     .brand span {
@@ -961,9 +897,6 @@ select:focus-visible {
     }
 }
 
-/* ============================================================
-   19. ÉTAT DE CHARGEMENT
-   ============================================================ */
 
 .btn-filter-3d.is-loading {
     pointer-events: none;
@@ -1010,10 +943,6 @@ select:focus-visible {
         animation: none;
     }
 }
-
-/* ============================================================
-   20. LIBELLÉS LONGS (options des listes)
-   ============================================================ */
 
 #filtreProjet option,
 #filtreExercice option,

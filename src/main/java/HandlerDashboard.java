@@ -199,7 +199,9 @@ public class HandlerDashboard extends HttpServlet {
             return acces;
         }
 
-        acces = new AccesData().read(currentUser.getEmail());
+        try (AccesData accesData = new AccesData()) {
+            acces = accesData.read(currentUser.getEmail());
+        }
 
         if (acces != null) {
             session.setAttribute(ATTR_ACCES, acces);

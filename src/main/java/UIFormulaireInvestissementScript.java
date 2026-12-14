@@ -20,6 +20,7 @@ final class UIFormulaireInvestissementScript {
 
         var toutesLesActivites = %%ACTIVITES%%;
         var bailleursDisponibles = %%BAILLEURS%%;
+        var coutsAnnuels = %%COUTS_ANNUELS%%;
         var ALINEA_DEFAUT = %%ALINEA%%;
 
         // ========================================================
@@ -53,6 +54,25 @@ final class UIFormulaireInvestissementScript {
         function setVal(id, val) {
           var el = document.getElementById(id);
           if (el) el.value = val;
+        }
+
+        // ========================================================
+        // COÛT ANNUEL D'UNE ACTIVITÉ (avec fallback sur plafond)
+        // ========================================================
+
+        function coutAnnuelActivite(act) {
+          if (!act || !act.nom) return 0;
+          var nom = String(act.nom).trim();
+          if (nom === "") return 0;
+          var key = nom.toLowerCase();
+          if (coutsAnnuels &&
+              Object.prototype.hasOwnProperty.call(coutsAnnuels, key)) {
+            var v = Number(coutsAnnuels[key]);
+            return isNaN(v) ? 0 : v;
+          }
+          // Fallback : plafond de l'activité
+          var m = Number(act.montant);
+          return isNaN(m) ? 0 : m;
         }
 
         // ========================================================
@@ -94,11 +114,14 @@ final class UIFormulaireInvestissementScript {
             var nom = String(act.nom).trim();
             if (nom === "") return;
 
+            // Coût ANNUEL (avec fallback plafond)
+            var coutAnnuel = coutAnnuelActivite(act);
+
             var o = document.createElement("option");
             o.value = nom;
             o.textContent = nom + " (" +
-              formaterMontant(act.montant) + " HTG)";
-            o.setAttribute("data-cout", act.montant);
+              formaterMontant(coutAnnuel) + " HTG)";
+            o.setAttribute("data-cout", coutAnnuel);
 
             if (!trouve && cible !== "" &&
                 nom.toLowerCase() === cible.toLowerCase()) {
@@ -130,11 +153,16 @@ final class UIFormulaireInvestissementScript {
         function peuplerListeActivites(data) {
           toutesLesActivites =
             (data && Array.isArray(data.activites)) ? data.activites : [];
+          if (data && data.coutsAnnuels &&
+              typeof data.coutsAnnuels === "object") {
+            coutsAnnuels = data.coutsAnnuels;
+          }
           rafraichirSelectsActivite();
         }
 
         function reinitialiserListesStrictes(message) {
           toutesLesActivites = [];
+          coutsAnnuels = {};
 
           document.querySelectorAll(
             "#bailleursContainer .activite-select"
@@ -312,9 +340,9 @@ final class UIFormulaireInvestissementScript {
               setStatus(pi, st, lib, "ok",
                 "✔ Projet valide : activités enregistrées.");
 
-              var cp = document.getElementById("coutProjetInput");
-              if (cp && typeof data.coutProjet === "number") {
-                cp.value = formaterMontant(data.coutProjet);
+              var cp = document.getElementById("coutAnnuelInput");
+              if (cp && typeof data.coutAnnuel === "number") {
+                cp.value = formaterMontant(data.coutAnnuel);
               }
 
               peuplerListeActivites(data);
@@ -439,8 +467,8 @@ final class UIFormulaireInvestissementScript {
           cout.readOnly = true;
           cout.tabIndex = -1;
           cout.placeholder = "0.00";
-          cout.setAttribute("data-label", "Coût de l'activité");
-          cout.setAttribute("aria-label", "Coût de l'activité (lecture seule)");
+          cout.setAttribute("data-label", "Coût annuel de l'activité");
+          cout.setAttribute("aria-label", "Coût annuel de l'activité (lecture seule)");
           row.appendChild(cout);
 
           var selB = document.createElement("select");
@@ -526,7 +554,7 @@ final class UIFormulaireInvestissementScript {
         }
 
         // ========================================================
-        // CONTRÔLE DES SOMMES PAR ACTIVITÉ
+        // CONTRÔLE DES SOMMES PAR ACTIVITÉ (≤ coût annuel)
         // ========================================================
 
         function controlerSommeActivites() {
@@ -613,13 +641,13 @@ final class UIFormulaireInvestissementScript {
                   ligne.className = "ligne-alerte";
                   ligne.textContent = "⚠ " + nom +
                     " : total alloué " + formaterMontant(somme) +
-                    " > coût de l'activité " + formaterMontant(cout) +
+                    " > coût annuel " + formaterMontant(cout) +
                     " HTG.";
                 } else {
                   ligne.className = "ligne-ok";
                   ligne.textContent = "✔ " + nom +
                     " : alloué " + formaterMontant(somme) +
-                    " | coût " + formaterMontant(cout) +
+                    " | coût annuel " + formaterMontant(cout) +
                     " | solde " + formaterMontant(solde) + " HTG.";
                 }
               }
@@ -834,7 +862,7 @@ final class UIFormulaireInvestissementScript {
 
             if (!controlerSommeActivites()) {
               e.preventDefault();
-              alert("Au moins une activité dépasse son coût de référence.");
+              alert("Au moins une activité dépasse son coût annuel de référence.");
               return;
             }
 
@@ -868,7 +896,8 @@ final class UIFormulaireInvestissementScript {
             boolean projetExisteInitial,
             String projetIdInitial,
             Map<String, String> bailleursDisponibles,
-            List<ActiviteMontant> activites) {
+            List<ActiviteMontant> activites,
+            Map<String, Long> coutsAnnuelsParActivite) {
 
         if (out == null) {
             throw new IllegalArgumentException(
@@ -891,6 +920,8 @@ final class UIFormulaireInvestissementScript {
                 activitesToJs(activites))
             .replace("%%BAILLEURS%%",
                 mapToJsObject(bailleursDisponibles))
+            .replace("%%COUTS_ANNUELS%%",
+                coutsAnnuelsToJs(coutsAnnuelsParActivite))
             .replace("%%ALINEA%%",
                 String.valueOf(UIFormulaireInvestissementVue.ALINEA_DEFAUT));
 
@@ -921,6 +952,25 @@ final class UIFormulaireInvestissementScript {
             }
         }
         return sb.append(']').toString();
+    }
+
+    // ============================================================
+    // CONVERSION DES COÛTS ANNUELS EN JAVASCRIPT
+    // ============================================================
+    private static String coutsAnnuelsToJs(Map<String, Long> map) {
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        if (map != null) {
+            for (Map.Entry<String, Long> e : map.entrySet()) {
+                if (e.getKey() == null || e.getValue() == null) continue;
+                if (!first) sb.append(',');
+                sb.append(toJsString(e.getKey()))
+                  .append(':')
+                  .append(e.getValue());
+                first = false;
+            }
+        }
+        return sb.append('}').toString();
     }
 
     static String toJsString(String s) {

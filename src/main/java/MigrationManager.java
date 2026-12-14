@@ -319,6 +319,7 @@ LOGGER.info("Table rapport_activites_techniciens vérifiée/créée.");
             "montantAutorise BIGINT NOT NULL DEFAULT 0, " +
             "montantDecaisse BIGINT NOT NULL DEFAULT 0, " +
             "raisonProjet VARCHAR(500), " +
+            "raisonProjet VARCHAR(500), " +
             "bailleurId VARCHAR(100), " +
             "typeBailleur VARCHAR(50), " +
             "importedBy VARCHAR(150), " +

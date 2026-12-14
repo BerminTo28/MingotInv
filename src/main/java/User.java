@@ -24,13 +24,20 @@ public class User {
         this.motDePasse = motDePasse;
     }
     public boolean canAccessRapports() {
-        if (this.email == null || this.email.isBlank()) {
+    if (this.email == null || this.email.isBlank()) {
+        return false;
+    }
+    try (AccesData accesData = new AccesData()) {
+        Acces acces = accesData.read(this.email);
+        if (acces == null || !acces.isAccesConnexion()) {
             return false;
         }
-        AccesData accesData = new AccesData();
-        Acces acces = accesData.read(this.email);
-        return acces != null && acces.hasRead("rapports");
+        return acces.hasRead("rapports");
+    } catch (Exception e) {
+        // à adapter selon votre logger
+        return false;
     }
+}
 public String getLogin() {
         return login;
     }

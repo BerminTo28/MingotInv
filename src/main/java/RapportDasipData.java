@@ -30,7 +30,6 @@ public class RapportDasipData {
     public static final String MODULE_KEY = "rapportdasip";
 
     private final Connection connection;
-    private final AccesData accesData;
 
     public RapportDasipData() {
         try {
@@ -38,7 +37,6 @@ public class RapportDasipData {
             if (this.connection == null) {
                 throw new SQLException("La connexion à la base de données est nulle.");
             }
-            this.accesData = new AccesData(this.connection);
         } catch (SQLException e) {
             LOGGER.log(Level.SEVERE,
                     "Impossible d'initialiser RapportDasipData.", e);
@@ -50,7 +48,6 @@ public class RapportDasipData {
     public RapportDasipData(Connection connection) {
         this.connection = Objects.requireNonNull(
                 connection, "La connexion SQL ne peut pas être nulle.");
-        this.accesData = new AccesData(this.connection);
     }
 
 
@@ -74,7 +71,10 @@ public class RapportDasipData {
         if (idTechnicien == null || idTechnicien.isBlank()) {
             return false;
         }
-        Acces acces = accesData.read(idTechnicien.trim());
+        Acces acces;
+        try (AccesData accesData = new AccesData(connection)) {
+            acces = accesData.read(idTechnicien.trim());
+        }
         if (acces == null || !acces.isAccesConnexion() || acces.getModules() == null) {
             return false;
         }

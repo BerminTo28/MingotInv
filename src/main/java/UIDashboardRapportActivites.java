@@ -41,9 +41,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
     private static final DateTimeFormatter FORMAT_MOIS =
             DateTimeFormatter.ofPattern("MMM yy", Locale.FRANCE);
 
-    // =========================================================
-    // GET
-    // =========================================================
 
     @Override
     protected void doGet(HttpServletRequest request,
@@ -125,9 +122,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
                 "Méthode POST non autorisée.");
     }
 
-    // =========================================================
-    // DONNÉES
-    // =========================================================
 
     private List<RapportActivites> chargerRapports() {
         try (Connection conn = DatabaseConnection.getInstance().getConnection()) {
@@ -160,9 +154,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         return resultat;
     }
 
-    // =========================================================
-    // STRUCTURES STATISTIQUES
-    // =========================================================
 
     private record TechnicienEngagement(
             String nom,
@@ -196,17 +187,13 @@ public class UIDashboardRapportActivites extends HttpServlet {
             List<Compte> parType,
             List<Compte> parMois) {}
 
-    // =========================================================
-    // CALCUL DES STATISTIQUES
-    // =========================================================
-
     private DashboardStats calculerStatistiques(List<RapportActivites> rapports) {
 
         int totalActivites  = rapports.size();
         int totalFormations = 0;
         long totalJours     = 0;
 
-        // [0] = activités, [1] = formations
+
         Map<String, int[]> compteursTech = new LinkedHashMap<>();
         Map<String, Long> joursTech      = new LinkedHashMap<>();
         Map<String, Integer> parType     = new LinkedHashMap<>();
@@ -272,7 +259,7 @@ public class UIDashboardRapportActivites extends HttpServlet {
             double taux = totalActivites > 0
                     ? nbActivites * 100.0 / totalActivites : 0.0;
 
-            // Indice comparatif par rapport au technicien le plus actif.
+
             int score = (int) Math.min(100,
                     Math.round(nbActivites * 100.0 / maximumActivites));
 
@@ -341,9 +328,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         return "Occasionnel";
     }
 
-    // =========================================================
-    // JSON POUR LES GRAPHIQUES
-    // =========================================================
 
     private String construireJson(DashboardStats stats) {
         StringBuilder sb = new StringBuilder(2048);
@@ -383,7 +367,7 @@ public class UIDashboardRapportActivites extends HttpServlet {
         sb.append(']');
     }
 
-    /** Chaîne JSON sûre, y compris à l'intérieur d'une balise script. */
+
     private String jsonStr(String s) {
         if (s == null) return "\"\"";
         StringBuilder sb = new StringBuilder(s.length() + 2);
@@ -407,10 +391,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         }
         return sb.append('"').toString();
     }
-
-    // =========================================================
-    // PAGE
-    // =========================================================
 
     private void printPage(
             PrintWriter out,
@@ -453,7 +433,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
                     + esc(error) + "</div>");
         }
 
-        // ---------- Filtres ----------
         out.println("<section class=\"filters-section\">");
         out.println("<form method=\"GET\" id=\"dashFiltersForm\" action=\""
                 + esc(ctx) + "/ui-dashboard-rapport-activites\" class=\"filters-row\">");
@@ -489,7 +468,7 @@ public class UIDashboardRapportActivites extends HttpServlet {
         out.println("</form>");
         out.println("</section>");
 
-        // ---------- KPI ----------
+
         out.println("<section class=\"kpi-grid\">");
         printKpi(out, "📋", "Total activités",
                 String.valueOf(stats.totalActivites()), "Rapports enregistrés");
@@ -503,7 +482,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
                         stats.dureeMoyenneJours()) + " j / activité");
         out.println("</section>");
 
-        // ---------- Graphiques ----------
         out.println("<section class=\"charts-grid\">");
 
         out.println("<article class=\"panel chart-card\">");
@@ -532,15 +510,12 @@ public class UIDashboardRapportActivites extends HttpServlet {
         out.println("<div class=\"chart-body\"><div id=\"colsMois\" class=\"cols\"></div></div>");
         out.println("</article>");
 
-        out.println("</section>");
 
-        // ---------- Tableaux ----------
         out.println("<section class=\"dashboard-grid\">");
         afficherTableTechniciens(out, stats);
         afficherTableActivites(out, stats);
         out.println("</section>");
 
-        // ---------- Pied de page ----------
         out.println("<footer class=\"page-footer\">");
         out.println("<span>Connecté : <strong>"
                 + esc(safe(currentUser.getNom(), "")) + " "
@@ -584,9 +559,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         out.println("</article>");
     }
 
-    // =========================================================
-    // TABLEAU DES TECHNICIENS
-    // =========================================================
 
     private void afficherTableTechniciens(PrintWriter out, DashboardStats stats) {
 
@@ -644,9 +616,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         out.println("</section>");
     }
 
-    // =========================================================
-    // TABLEAU DES ACTIVITÉS
-    // =========================================================
 
     private void afficherTableActivites(PrintWriter out, DashboardStats stats) {
 
@@ -691,9 +660,6 @@ public class UIDashboardRapportActivites extends HttpServlet {
         out.println("</section>");
     }
 
-    // =========================================================
-    // STYLES
-    // =========================================================
 
     private void printStyles(PrintWriter out, ThemeDefined theme) {
         out.println("<style>");
@@ -802,7 +768,7 @@ html,body{font-family:Inter,'Segoe UI',Arial,sans-serif;background:var(--bg-alt)
         out.println("</style>");
     }
 
-    /** Valeur d'une clé de thème, avec repli si elle est absente. */
+
     private static String themeVal(ThemeConfig cfg, String cle, String defaut) {
         try {
             String v = cfg.get(cle);
@@ -849,9 +815,6 @@ html,body{font-family:Inter,'Segoe UI',Arial,sans-serif;background:var(--bg-alt)
                 + "--shadow:" + themeVal(cfg, "shadow", "rgba(15,23,42,.12)") + ";";
     }
 
-    // =========================================================
-    // JAVASCRIPT
-    // =========================================================
 
     private void printScript(PrintWriter out) {
         out.println("<script>");
@@ -937,7 +900,7 @@ function donut(boxId, legId, items, unite){
   box.appendChild(svg);
 }
 
-/* Regroupe au-delà de n éléments dans « Autres » */
+
 function regrouper(liste, n){
   if(liste.length <= n) return liste;
   var tete = liste.slice(0, n - 1);
@@ -946,14 +909,14 @@ function regrouper(liste, n){
   return tete;
 }
 
-/* ---------- 1. Donut : activités par technicien ---------- */
+
 var techItems = D.techniciens.map(function(t){ return {label:t.nom, valeur:t.total}; });
 donut('donutTech', 'legendTech', regrouper(techItems, 8), 'participations');
 
-/* ---------- 2. Donut : types d'activité ---------- */
+
 donut('donutType', 'legendType', regrouper(D.types, 8), 'activités');
 
-/* ---------- 3. Barres horizontales : classement ---------- */
+
 (function(){
   var box = document.getElementById('barsTech');
   if(!box) return;
@@ -979,7 +942,6 @@ donut('donutType', 'legendType', regrouper(D.types, 8), 'activités');
   });
 })();
 
-/* ---------- 4. Colonnes : activités par mois ---------- */
 (function(){
   var box = document.getElementById('colsMois');
   if(!box) return;
@@ -999,7 +961,7 @@ donut('donutType', 'legendType', regrouper(D.types, 8), 'activités');
   });
 })();
 
-/* ---------- Filtres, recherche, plein écran ---------- */
+
 document.addEventListener('DOMContentLoaded', function(){
   var form = document.getElementById('dashFiltersForm');
   document.querySelectorAll('.auto-submit').forEach(function(s){
@@ -1047,10 +1009,6 @@ document.addEventListener('DOMContentLoaded', function(){
         out.println("</script>");
     }
 
-    // =========================================================
-    // THÈME
-    // =========================================================
-
     private static ThemeDefined resolveTheme(User user) {
         if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
             return ThemeDefined.parDefaut();
@@ -1067,9 +1025,6 @@ document.addEventListener('DOMContentLoaded', function(){
         }
     }
 
-    // =========================================================
-    // UTILITAIRES
-    // =========================================================
 
     private String formatPeriode(LocalDate debut, LocalDate fin) {
         if (debut == null && fin == null) return "—";
@@ -1107,9 +1062,6 @@ document.addEventListener('DOMContentLoaded', function(){
         return URLEncoder.encode(valeur, StandardCharsets.UTF_8);
     }
 
-    // =========================================================
-    // SÉCURITÉ HTTP, ERREURS, REDIRECTION
-    // =========================================================
 
     private void appliquerHeadersSecurite(HttpServletResponse response) {
         response.setHeader("ngrok-skip-browser-warning", "true");

@@ -35,8 +35,10 @@ public class HandlerDashboardData {
         "entite",
         "departement",
         "bailleur",
-        "projet"                     // ✅ nouveau
+        "projet"
     };
+
+    private static final String CODE_TERRITOIRE_NATIONAL = "00";
 
     private final Connection conn;
 
@@ -44,12 +46,8 @@ public class HandlerDashboardData {
         this.conn = Objects.requireNonNull(conn, "conn");
     }
 
-    // ============================================================
-    // PORTEUR DU SQL DE BASE
-    // ============================================================
 
     private static final class BaseSql {
-
         final String sql;
         final boolean hasWhere;
 
@@ -59,9 +57,6 @@ public class HandlerDashboardData {
         }
     }
 
-    // ============================================================
-    // BASE DES PROJETS
-    // ============================================================
 
     private BaseSql construireBaseProjets(
             Map<String, String> filtres,
@@ -71,63 +66,39 @@ public class HandlerDashboardData {
 
         StringBuilder sql = new StringBuilder();
 
-        // --------------------------------------------------------
         // 1. Projets issus des activités
-        // --------------------------------------------------------
-
         sql.append(" FROM ( ");
-
         sql.append(" SELECT ");
         sql.append(" TRIM(ap.projet_id) AS projetId, ");
         sql.append(" COUNT(*) AS nb_activites, ");
         sql.append(" COALESCE(SUM(ap.montant), 0) AS cout ");
-
         sql.append(" FROM ").append(TABLE_ACTIVITES).append(" ap ");
-
         sql.append(
                 " WHERE ap.projet_id IS NOT NULL "
               + " AND TRIM(ap.projet_id) <> '' "
         );
-
         sql.append(" GROUP BY TRIM(ap.projet_id) ");
-
         sql.append(" ) ap ");
 
-        // --------------------------------------------------------
         // 2. Allocations et informations budgétaires
-        // --------------------------------------------------------
-
         sql.append(" LEFT JOIN ( ");
-
         sql.append(" SELECT ");
-
         sql.append(" TRIM(src.projetId) AS projetId, ");
-
         sql.append(" MAX(src.exerciceFiscal) AS exerciceFiscal, ");
-
         sql.append(" MAX(src.pouvoir) AS pouvoir, ");
-
         sql.append(" MAX(src.secteur) AS secteur, ");
-
         sql.append(" MAX(src.entite) AS entite, ");
-
         sql.append(" MAX(src.departement) AS departement, ");
-
         sql.append(" MAX(src.bailleur) AS bailleur, ");
-
         sql.append(" MAX(src.libelle) AS libelle, ");
-
         sql.append(
                 " SUM(CASE WHEN src.alineaId > 0 "
               + " THEN 1 ELSE 0 END) AS nb_alineas, "
         );
-
         sql.append(
                 " COALESCE(SUM(src.ttAllocations), 0) AS alloc "
         );
-
         sql.append(" FROM ").append(TABLE).append(" src ");
-
         sql.append(
                 " WHERE src.projetId IS NOT NULL "
               + " AND TRIM(src.projetId) <> '' "
@@ -141,24 +112,19 @@ public class HandlerDashboardData {
         );
 
         sql.append(" GROUP BY TRIM(src.projetId) ");
-
+        if ("departement".equals(skipColumn)) {
+            sql.append(", TRIM(src.departement) ");
+        }
         sql.append(" ) i ");
 
-        // --------------------------------------------------------
         // 3. Jointure
-        // --------------------------------------------------------
-
         sql.append(
                 " ON LOWER(TRIM(ap.projetId)) "
               + " = LOWER(TRIM(i.projetId)) "
         );
 
-        // --------------------------------------------------------
         // 4. Gestion des filtres
-        // --------------------------------------------------------
-
         if (filtreActif) {
-
             sql.append(
                     " WHERE ( "
                   + " NOT EXISTS (SELECT 1 FROM investissements) "
@@ -170,9 +136,6 @@ public class HandlerDashboardData {
         return new BaseSql(sql.toString(), filtreActif);
     }
 
-    // ============================================================
-    // CONSTRUCTION DU DASHBOARD
-    // ============================================================
 
     public Map<String, Object> construireDashboard(
             Map<String, String> filtres
@@ -185,42 +148,17 @@ public class HandlerDashboardData {
         Map<String, Object> data = new LinkedHashMap<>();
 
         data.put("kpis", getKPIs(filtres));
-
         data.put("evolution", getEvolution(filtres));
-
-        data.put(
-                "parPouvoir",
-                getRepartitionBy(filtres, "pouvoir")
-        );
-
-        data.put(
-                "parSecteur",
-                getRepartitionBy(filtres, "secteur")
-        );
-
-        data.put(
-                "parEntite",
-                getRepartitionBy(filtres, "entite")
-        );
-
-        data.put(
-                "parDepartement",
-                getRepartitionBy(filtres, "departement")
-        );
-
-        data.put(
-                "parBailleur",
-                getRepartitionBy(filtres, "bailleur")
-        );
-
+        data.put("parPouvoir", getRepartitionBy(filtres, "pouvoir"));
+        data.put("parSecteur", getRepartitionBy(filtres, "secteur"));
+        data.put("parEntite", getRepartitionBy(filtres, "entite"));
+        data.put("parDepartement", getRepartitionBy(filtres, "departement"));
+        data.put("parBailleur", getRepartitionBy(filtres, "bailleur"));
         data.put("topProjets", getTopProjets(filtres));
 
         return data;
     }
 
-    // ============================================================
-    // FILTRES DISPONIBLES
-    // ============================================================
 
     public Map<String, Object> getFiltres() throws SQLException {
 
@@ -268,15 +206,7 @@ public class HandlerDashboardData {
 
         data.put(
                 "departements",
-                distinctMappedString("departement", value -> {
-
-                    String code =
-                            Constantes.normalizeDepartmentCode(value);
-
-                    return code != null
-                            ? Constantes.getDepartementLibelle(code)
-                            : value;
-                })
+                distinctDepartements()
         );
 
         data.put(
@@ -284,7 +214,6 @@ public class HandlerDashboardData {
                 distinctString("bailleur")
         );
 
-        // ✅ nouveau : liste des projets
         data.put(
                 "projets",
                 distinctProjets()
@@ -293,60 +222,57 @@ public class HandlerDashboardData {
         return data;
     }
 
+    private List<Map<String, Object>> distinctProjets() throws SQLException {
 
-private List<Map<String, Object>> distinctProjets() throws SQLException {
+        List<Map<String, Object>> result = new ArrayList<>();
 
-    List<Map<String, Object>> result = new ArrayList<>();
+        String sql =
+                "SELECT projetId, MAX(libelle) AS libelle "
+              + "FROM ( "
+              +     "SELECT TRIM(projetId) AS projetId, "
+              +            "MAX(libelle) AS libelle "
+              +       "FROM " + TABLE + " "
+              +      "WHERE projetId IS NOT NULL "
+              +        "AND TRIM(projetId) <> '' "
+              +      "GROUP BY TRIM(projetId) "
+              +     "UNION ALL "
+              +     "SELECT TRIM(projet_id) AS projetId, NULL AS libelle "
+              +       "FROM " + TABLE_ACTIVITES + " "
+              +      "WHERE projet_id IS NOT NULL "
+              +        "AND TRIM(projet_id) <> '' "
+              +      "GROUP BY TRIM(projet_id) "
+              + ") u "
+              + "GROUP BY projetId "
+              + "ORDER BY MAX(libelle) IS NULL, MAX(libelle), projetId "
+              + "LIMIT " + LIMIT_FILTRE_PROJETS;
 
-    String sql =
-            "SELECT projetId, MAX(libelle) AS libelle "
-          + "FROM ( "
-          +     "SELECT TRIM(projetId) AS projetId, "
-          +            "MAX(libelle) AS libelle "
-          +       "FROM " + TABLE + " "
-          +      "WHERE projetId IS NOT NULL "
-          +        "AND TRIM(projetId) <> '' "
-          +      "GROUP BY TRIM(projetId) "
-          +     "UNION ALL "
-          +     "SELECT TRIM(projet_id) AS projetId, NULL AS libelle "
-          +       "FROM " + TABLE_ACTIVITES + " "
-          +      "WHERE projet_id IS NOT NULL "
-          +        "AND TRIM(projet_id) <> '' "
-          +      "GROUP BY TRIM(projet_id) "
-          + ") u "
-          + "GROUP BY projetId "
-          + "ORDER BY MAX(libelle) IS NULL, MAX(libelle), projetId "
-          + "LIMIT " + LIMIT_FILTRE_PROJETS;
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
 
-    try (PreparedStatement ps = conn.prepareStatement(sql);
-         ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
 
-        while (rs.next()) {
+                String id = rs.getString("projetId");
+                String libelle = rs.getString("libelle");
 
-            String id = rs.getString("projetId");
-            String libelle = rs.getString("libelle");
+                if (id == null || id.isBlank()) {
+                    continue;
+                }
 
-            if (id == null || id.isBlank()) {
-                continue;
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("code", id);
+                item.put(
+                        "nom",
+                        (libelle != null && !libelle.isBlank())
+                                ? libelle
+                                : id
+                );
+
+                result.add(item);
             }
-
-            Map<String, Object> item =
-                    new LinkedHashMap<>();
-
-            item.put("code", id);
-            item.put(
-                    "nom",
-                    (libelle != null && !libelle.isBlank())
-                            ? libelle
-                            : id
-            );
-
-            result.add(item);
         }
-    }
 
-    return result;
-}
+        return result;
+    }
 
     private List<Map<String, Object>> distinctMappedInt(
             String column,
@@ -378,15 +304,10 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
              ResultSet rs = ps.executeQuery()) {
 
             while (rs.next()) {
-
                 int code = rs.getInt(1);
-
-                Map<String, Object> item =
-                        new LinkedHashMap<>();
-
+                Map<String, Object> item = new LinkedHashMap<>();
                 item.put("code", code);
                 item.put("nom", resolver.apply(code));
-
                 result.add(item);
             }
         }
@@ -394,57 +315,31 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return result;
     }
 
-    // ============================================================
-    // VALEURS DISTINCTES TEXTUELLES AVEC LIBELLÉS
-    // ============================================================
 
-    private List<Map<String, Object>> distinctMappedString(
-            String column,
-            Function<String, String> resolver
-    ) throws SQLException {
-
-        if (!"departement".equals(column)) {
-            throw new IllegalArgumentException(
-                    "Colonne textuelle non autorisée : " + column
-            );
-        }
-
+    private List<Map<String, Object>> distinctDepartements() throws SQLException {
         List<Map<String, Object>> result = new ArrayList<>();
 
-        String sql =
-                "SELECT DISTINCT " + column
-              + " FROM " + TABLE
-              + " WHERE " + column + " IS NOT NULL"
-              + " AND TRIM(" + column + ") <> ''"
-              + " ORDER BY " + column;
-
-        try (PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
-
-                String code = rs.getString(1);
-
-                if (code == null || code.isBlank()) {
-                    continue;
-                }
-
-                Map<String, Object> item =
-                        new LinkedHashMap<>();
-
-                item.put("code", code);
-                item.put("nom", resolver.apply(code));
-
-                result.add(item);
+        for (Departement departement :
+                new DepartementData().listerDepuisInvestissements(conn)) {
+            String code = departement.getCode();
+            if (code == null || code.isBlank()) {
+                continue;
             }
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("code", code);
+
+            String nom = departement.getNom();
+            if (CODE_TERRITOIRE_NATIONAL.equals(code) || "0".equals(code)) {
+                nom = "Territoire National (00)";
+            }
+            item.put("nom", nom);
+            result.add(item);
         }
 
         return result;
     }
 
-    // ============================================================
-    // VALEURS DISTINCTES SIMPLES
-    // ============================================================
 
     private List<String> distinctString(
             String column
@@ -474,9 +369,7 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
              ResultSet rs = ps.executeQuery()) {
 
             while (rs.next()) {
-
                 String value = rs.getString(1);
-
                 if (value != null && !value.isBlank()) {
                     result.add(value);
                 }
@@ -486,9 +379,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return result;
     }
 
-    // ============================================================
-    // KPI
-    // ============================================================
 
     private Map<String, Object> getKPIs(
             Map<String, String> filtres
@@ -501,23 +391,18 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         StringBuilder sql = new StringBuilder();
 
         sql.append(" SELECT ");
-
         sql.append(" COUNT(*) AS nb_projets, ");
-
         sql.append(
                 " COALESCE(SUM(COALESCE(i.nb_alineas, 0)), 0) "
               + " AS nb_alineas, "
         );
-
         sql.append(
                 " COALESCE(SUM(COALESCE(i.alloc, 0)), 0) "
               + " AS alloc, "
         );
-
         sql.append(
                 " COALESCE(SUM(ap.cout), 0) AS cout_total, "
         );
-
         sql.append(
                 " COALESCE(AVG(ap.cout), 0) AS cout_moyen "
         );
@@ -538,7 +423,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                 if (rs.next()) {
 
                     long allocations = rs.getLong("alloc");
-
                     long coutTotal = rs.getLong("cout_total");
 
                     double taux = coutTotal > 0
@@ -549,27 +433,22 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                             "nbProjets",
                             rs.getLong("nb_projets")
                     );
-
                     result.put(
                             "nbAlineas",
                             rs.getLong("nb_alineas")
                     );
-
                     result.put(
                             "totalAllocations",
                             allocations
                     );
-
                     result.put(
                             "coutTotal",
                             coutTotal
                     );
-
                     result.put(
                             "coutMoyen",
                             rs.getDouble("cout_moyen")
                     );
-
                     result.put(
                             "tauxAllocation",
                             taux
@@ -581,9 +460,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return result;
     }
 
-    // ============================================================
-    // ÉVOLUTION PAR EXERCICE
-    // ============================================================
 
     private Map<String, Map<String, Long>> getEvolution(
             Map<String, String> filtres
@@ -597,13 +473,10 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         StringBuilder sql = new StringBuilder();
 
         sql.append(" SELECT ");
-
         sql.append(" i.exerciceFiscal AS exercice, ");
-
         sql.append(
                 " COALESCE(SUM(i.alloc), 0) AS alloc, "
         );
-
         sql.append(
                 " COALESCE(SUM(ap.cout), 0) AS cout "
         );
@@ -643,7 +516,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                             "allocations",
                             rs.getLong("alloc")
                     );
-
                     valeurs.put(
                             "coutProjet",
                             rs.getLong("cout")
@@ -660,9 +532,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return result;
     }
 
-    // ============================================================
-    // RÉPARTITIONS
-    // ============================================================
 
     private List<Map<String, Object>> getRepartitionBy(
             Map<String, String> filtres,
@@ -681,21 +550,7 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
 
         List<Object> args = new ArrayList<>();
 
-        StringBuilder sql = new StringBuilder();
-
-        sql.append(" SELECT ");
-
-        sql.append(" i.").append(column).append(" AS label, ");
-
-        sql.append(" COUNT(*) AS nb_projets, ");
-
-        sql.append(
-                " COALESCE(SUM(ap.cout), 0) AS cout_total, "
-        );
-
-        sql.append(
-                " COALESCE(SUM(i.alloc), 0) AS alloc "
-        );
+        StringBuilder sql = construireSelectRepartition(column);
 
         BaseSql base = construireBaseProjets(
                 filtres, column, args
@@ -711,14 +566,92 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                .append(" IS NOT NULL ");
         }
 
+        if ("departement".equals(column)) {
+            // La limite ne s'applique qu'aux départements physiques.
+            sql.append(
+                    " AND TRIM(i." + column + ") <> '"
+                  + CODE_TERRITOIRE_NATIONAL + "' "
+            );
+            sql.append(
+                    " GROUP BY i." + column
+                  + " ORDER BY "
+                  + " cout_total DESC "
+                  + " LIMIT " + LIMIT_REPARTITION
+            );
+
+            executerRepartition(
+                    sql.toString(), args, column, result
+            );
+
+            // Le Territoire National est toujours ajouté, hors limite.
+            sql = construireSelectRepartition(column);
+            sql.append(base.sql);
+
+            if (base.hasWhere) {
+                sql.append(" AND i.").append(column)
+                   .append(" IS NOT NULL ");
+            } else {
+                sql.append(" WHERE i.").append(column)
+                   .append(" IS NOT NULL ");
+            }
+
+            sql.append(
+                    " AND TRIM(i." + column + ") = '"
+                  + CODE_TERRITOIRE_NATIONAL + "' "
+            );
+            sql.append(
+                    " GROUP BY i." + column
+                  + " ORDER BY cout_total DESC "
+            );
+
+            executerRepartition(
+                    sql.toString(), args, column, result
+            );
+        } else {
+            sql.append(
+                    " GROUP BY i." + column
+                  + " ORDER BY cout_total DESC "
+                  + " LIMIT " + LIMIT_REPARTITION
+            );
+
+            executerRepartition(
+                    sql.toString(), args, column, result
+            );
+        }
+
+        return result;
+    }
+
+
+    private static StringBuilder construireSelectRepartition(
+            String column
+    ) {
+
+        StringBuilder sql = new StringBuilder();
+
+        sql.append(" SELECT ");
+        sql.append(" i.").append(column).append(" AS label, ");
+        sql.append(" COUNT(*) AS nb_projets, ");
         sql.append(
-                " GROUP BY i." + column
-              + " ORDER BY cout_total DESC "
-              + " LIMIT " + LIMIT_REPARTITION
+                " COALESCE(SUM(ap.cout), 0) AS cout_total, "
+        );
+        sql.append(
+                " COALESCE(SUM(i.alloc), 0) AS alloc "
         );
 
+        return sql;
+    }
+
+
+    private void executerRepartition(
+            String sql,
+            List<Object> args,
+            String column,
+            List<Map<String, Object>> result
+    ) throws SQLException {
+
         try (PreparedStatement ps =
-                     conn.prepareStatement(sql.toString())) {
+                     conn.prepareStatement(sql)) {
 
             bindParameters(ps, args);
 
@@ -732,22 +665,18 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                             new LinkedHashMap<>();
 
                     row.put("code", code);
-
                     row.put(
                             "label",
                             convertirLibelle(column, code)
                     );
-
                     row.put(
                             "nbProjets",
                             rs.getLong("nb_projets")
                     );
-
                     row.put(
                             "coutTotal",
                             rs.getLong("cout_total")
                     );
-
                     row.put(
                             "allocations",
                             rs.getLong("alloc")
@@ -757,13 +686,8 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                 }
             }
         }
-
-        return result;
     }
 
-    // ============================================================
-    // CONVERSION DES LIBELLÉS
-    // ============================================================
 
     private static String convertirLibelle(
             String column,
@@ -804,11 +728,23 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
 
                 case "departement": {
 
-                    String code =
+                    String normalized =
                             Constantes.normalizeDepartmentCode(value);
 
-                    return code != null
-                            ? Constantes.getDepartementLibelle(code)
+                    if (normalized == null) {
+                        return value;
+                    }
+
+                    // Stratégie B : libellé explicite
+                    if (CODE_TERRITOIRE_NATIONAL.equals(normalized)) {
+                        return "Territoire National";
+                    }
+
+                    String libelle =
+                            Constantes.getDepartementLibelle(normalized);
+
+                    return (libelle != null && !libelle.isBlank())
+                            ? libelle
                             : value;
                 }
 
@@ -821,9 +757,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         }
     }
 
-    // ============================================================
-    // TOP 10 PROJETS
-    // ============================================================
 
     private List<Map<String, Object>> getTopProjets(
             Map<String, String> filtres
@@ -837,19 +770,12 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         StringBuilder sql = new StringBuilder();
 
         sql.append(" SELECT ");
-
         sql.append(" ap.projetId AS projetId, ");
-
         sql.append(" i.libelle AS libelle, ");
-
         sql.append(" i.departement AS departement, ");
-
         sql.append(" i.bailleur AS bailleur, ");
-
         sql.append(" ap.nb_activites AS nb_activites, ");
-
         sql.append(" ap.cout AS cout_total, ");
-
         sql.append(" COALESCE(i.alloc, 0) AS alloc ");
 
         BaseSql base = construireBaseProjets(
@@ -879,17 +805,14 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                             "projetId",
                             rs.getString("projetId")
                     );
-
                     row.put(
                             "libelle",
                             rs.getString("libelle")
                     );
-
                     row.put(
                             "departement",
                             rs.getString("departement")
                     );
-
                     row.put(
                             "bailleur",
                             rs.getString("bailleur")
@@ -903,12 +826,10 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
                             "nbActivites",
                             rs.getLong("nb_activites")
                     );
-
                     row.put(
                             "coutTotal",
                             rs.getLong("cout_total")
                     );
-
                     row.put(
                             "allocations",
                             rs.getLong("alloc")
@@ -922,9 +843,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return result;
     }
 
-    // ============================================================
-    // FILTRES SQL
-    // ============================================================
 
     private static boolean appendFilters(
             StringBuilder sql,
@@ -981,15 +899,10 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
             );
         }
 
-        // ✅ nouveau : filtre projet (compare projetId, pas src.projet)
         actif |= addFilterProjet(sql, args, filtres);
 
         return actif;
     }
-
-    // ============================================================
-    // AJOUT D'UN FILTRE STANDARD
-    // ============================================================
 
     private static boolean addFilter(
             StringBuilder sql,
@@ -1009,14 +922,11 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         }
 
         if (numeric) {
-
             try {
                 args.add(Integer.valueOf(value.trim()));
-
             } catch (NumberFormatException e) {
                 return false;
             }
-
         } else {
             args.add(value.trim());
         }
@@ -1028,15 +938,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
         return true;
     }
 
-    // ============================================================
-    // AJOUT DU FILTRE PROJET
-    // ============================================================
-
-    /**
-     * Le filtre projet porte sur src.projetId (et non src.projet).
-     * La comparaison est insensible à la casse et aux espaces pour
-     * rester cohérente avec la jointure LOWER(TRIM(...)).
-     */
     private static boolean addFilterProjet(
             StringBuilder sql,
             List<Object> args,
@@ -1057,10 +958,6 @@ private List<Map<String, Object>> distinctProjets() throws SQLException {
 
         return true;
     }
-
-    // ============================================================
-    // PARAMÈTRES SQL
-    // ============================================================
 
     private static void bindParameters(
             PreparedStatement ps,

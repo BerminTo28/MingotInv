@@ -7,7 +7,9 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -41,6 +43,7 @@ public class UIFormulaireInvestissement extends HttpServlet {
     private final InvestissementService projetService = new InvestissementService();
     private final BailleurData bailleurData = BailleurData.getInstance();
     private final NomProjetData nomProjetData = new NomProjetData();
+    private final CoutAnnuelActiviteData coutAnnuelData = new CoutAnnuelActiviteData();
 
     // ============================================================
     // GET
@@ -100,10 +103,12 @@ public class UIFormulaireInvestissement extends HttpServlet {
 
             // 4. Données
             Investissement projet = null;
-            long coutProjet = 0L;
+            long coutAnnuelTotal = 0L;
             boolean projetExisteInitial = false;
             List<ActiviteMontant> activites = new ArrayList<>();
             String nomProjet = "";
+            String exercice = "";
+            Map<String, Long> coutsAnnuelsParActivite = new LinkedHashMap<>();
 
             // 5. Chargement en mode modification
             if (isEdit) {
@@ -139,9 +144,7 @@ public class UIFormulaireInvestissement extends HttpServlet {
                         if (liste != null) {
                             activites = liste;
                         }
-                        coutProjet = activiteData.calculerMontantTotal(pid);
-                        projetExisteInitial =
-                                !activites.isEmpty() || coutProjet > 0;
+                        projetExisteInitial = !activites.isEmpty();
                     } catch (Exception e) {
                         LOGGER.log(Level.WARNING,
                                 "Impossible de charger les activités du projet "
@@ -153,13 +156,25 @@ public class UIFormulaireInvestissement extends HttpServlet {
                         if (np != null && np.getNomProjet() != null) {
                             nomProjet = np.getNomProjet().trim();
                         }
+                        if (projet.getExerciceFiscal() != null
+                                && !projet.getExerciceFiscal().isBlank()) {
+                            exercice = projet.getExerciceFiscal().trim();
+                        } else if (np != null && np.getAnneeFiscale() != null
+                                && !np.getAnneeFiscale().isBlank()) {
+                            exercice = np.getAnneeFiscale().trim();
+                        }
                     } catch (SQLException e) {
                         LOGGER.log(Level.WARNING,
                                 "Impossible de charger le nom du projet " + pid, e);
                     }
+
+                    coutsAnnuelsParActivite =
+                            chargerCoutsAnnuelsParActivite(pid, exercice);
+
+                    for (Long v : coutsAnnuelsParActivite.values()) {
+                        if (v != null) coutAnnuelTotal += v;
+                    }
                 }
-            } else {
-                // En création : projetNomYear sera saisi manuellement par l'utilisateur
             }
 
             // 6. Bailleurs
@@ -192,7 +207,8 @@ public class UIFormulaireInvestissement extends HttpServlet {
             // 9. Affichage
             try (PrintWriter out = response.getWriter()) {
                 UIFormulaireInvestissementVue.rendrePage(
-                        out, request, isEdit, p, coutProjet,
+                        out, request, isEdit, p, coutAnnuelTotal, exercice,
+                        coutsAnnuelsParActivite,
                         projetExisteInitial, tousLesBailleurs, activites,
                         nomProjet, csrf, success, error, theme);
             }
@@ -272,10 +288,12 @@ public class UIFormulaireInvestissement extends HttpServlet {
                     "{\"success\":true,"
                     + "\"exists\":false,"
                     + "\"bailleursDisponibles\":false,"
-                    + "\"coutProjet\":0,"
+                    + "\"coutAnnuel\":0,"
+                    + "\"exercice\":\"\","
                     + "\"nomProjet\":\"\","
                     + "\"bailleurs\":[],"
                     + "\"activites\":[],"
+                    + "\"coutsAnnuels\":{},"
                     + "\"incomplete\":true}");
             return;
         }
@@ -289,26 +307,40 @@ public class UIFormulaireInvestissement extends HttpServlet {
                 activites = new ArrayList<>();
             }
 
-            long coutProjet = activiteData.calculerMontantTotal(projetId);
-            boolean projetExiste = true;
-
+            String exercice = trimOrNull(request.getParameter("exercice"));
             String nomProjet = "";
+
             try {
                 NomProjet np = nomProjetData.findById(projetId);
                 if (np != null && np.getNomProjet() != null) {
                     nomProjet = np.getNomProjet().trim();
+                }
+                if (exercice == null && np != null
+                        && np.getAnneeFiscale() != null
+                        && !np.getAnneeFiscale().isBlank()) {
+                    exercice = np.getAnneeFiscale().trim();
                 }
             } catch (SQLException e) {
                 LOGGER.log(Level.WARNING,
                         "Nom projet introuvable pour " + projetId, e);
             }
 
+            Map<String, Long> coutsAnnuelsParActivite =
+                    chargerCoutsAnnuelsParActivite(projetId, exercice);
+
+            long coutAnnuel = 0L;
+            for (Long v : coutsAnnuelsParActivite.values()) {
+                if (v != null) coutAnnuel += v;
+            }
+
+            boolean projetExiste = true;
+
             Map<String, String> bailleurs =
                     UIFormulaireInvestissementVue.dedoublonnerBailleurs(
                             bailleurData.listerTous());
 
             if (bailleurs == null) {
-                bailleurs = new java.util.LinkedHashMap<>();
+                bailleurs = new LinkedHashMap<>();
             }
 
             StringBuilder json = new StringBuilder(2048);
@@ -317,7 +349,11 @@ public class UIFormulaireInvestissement extends HttpServlet {
             json.append("\"exists\":").append(projetExiste).append(',');
             json.append("\"bailleursDisponibles\":")
                     .append(!bailleurs.isEmpty()).append(',');
-            json.append("\"coutProjet\":").append(coutProjet).append(',');
+            json.append("\"coutAnnuel\":").append(coutAnnuel).append(',');
+            json.append("\"exercice\":\"")
+                    .append(UIFormulaireInvestissementScript
+                            .escJson(exercice == null ? "" : exercice))
+                    .append("\",");
             json.append("\"nomProjet\":\"")
                     .append(UIFormulaireInvestissementScript
                             .escJson(nomProjet))
@@ -327,9 +363,8 @@ public class UIFormulaireInvestissement extends HttpServlet {
             json.append("\"bailleurs\":[");
             boolean first = true;
             for (Map.Entry<String, String> e : bailleurs.entrySet()) {
-                if (!first) {
-                    json.append(',');
-                }
+                if (e.getKey() == null) continue;
+                if (!first) json.append(',');
                 json.append("{\"sigle\":\"")
                         .append(UIFormulaireInvestissementScript
                                 .escJson(e.getKey()))
@@ -345,27 +380,45 @@ public class UIFormulaireInvestissement extends HttpServlet {
             json.append("\"activites\":[");
             first = true;
             for (ActiviteMontant a : activites) {
-                if (a == null) {
-                    continue;
-                }
+                if (a == null) continue;
                 String nom = UIFormulaireInvestissementVue
                         .safe(a.getNom()).trim();
-                if (nom.isEmpty()) {
-                    continue;
-                }
-                if (!first) {
-                    json.append(',');
-                }
-                json.append("{\"id\":\"")
+                if (nom.isEmpty()) continue;
+                if (!first) json.append(',');
+                json.append("{\"id\":")
                         .append(a.getId())
-                        .append("\",\"nom\":\"")
-                        .append(UIFormulaireInvestissementScript.escJson(nom))
+                        .append(",\"nom\":\"")
+                        .append(UIFormulaireInvestissementScript
+                                .escJson(nom))
                         .append("\",\"montant\":")
                         .append(a.getMontant())
                         .append('}');
                 first = false;
             }
-            json.append("]}");
+            json.append("],");
+
+            // Coûts annuels par activité (clé normalisée)
+           // Coûts annuels par activité (clé normalisée)
+json.append("\"coutsAnnuels\":{");
+first = true;
+for (Map.Entry<String, Long> e : coutsAnnuelsParActivite.entrySet()) {
+    if (e.getKey() == null || e.getValue() == null) continue;
+    if (!first) json.append(',');
+    json.append(UIFormulaireInvestissementScript
+                    .toJsString(e.getKey()))  
+            .append(':')
+            .append(e.getValue());
+    first = false;
+}
+              json.append("}");
+              json.append("}");
+
+            // Log de contrôle (niveau INFO pour vérification)
+            LOGGER.info("[AJAX-INV] projetId=" + projetId
+                    + " activites=" + activites.size()
+                    + " coutsAnnuels=" + coutsAnnuelsParActivite.size()
+                    + " coutAnnuel=" + coutAnnuel);
+            LOGGER.fine("[AJAX-INV] JSON=" + json);
 
             writeJson(response, json.toString());
 
@@ -379,26 +432,83 @@ public class UIFormulaireInvestissement extends HttpServlet {
                     "{\"success\":true,"
                     + "\"exists\":false,"
                     + "\"bailleursDisponibles\":false,"
-                    + "\"coutProjet\":0,"
+                    + "\"coutAnnuel\":0,"
+                    + "\"exercice\":\"\","
                     + "\"nomProjet\":\"\","
                     + "\"bailleurs\":[],"
                     + "\"activites\":[],"
+                    + "\"coutsAnnuels\":{},"
                     + "\"error\":\"Projet introuvable. Vérifiez son identifiant.\"}");
 
-        } catch (Exception e) {
+        } catch (Throwable t) {
             LOGGER.log(Level.SEVERE,
-                    "Erreur technique AJAX pour projetId=" + projetId, e);
+                    "Erreur technique AJAX pour projetId=" + projetId, t);
 
-            envoyerErreurAjax(response,
-                    HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                    "Impossible de récupérer les informations du projet.");
+            if (!response.isCommitted()) {
+                response.reset();
+                response.setCharacterEncoding("UTF-8");
+                response.setContentType("application/json;charset=UTF-8");
+                response.setHeader("Cache-Control", CACHE_CONTROL);
+                response.setHeader("X-Content-Type-Options", "nosniff");
+
+                try {
+                    response.getWriter().write("{"
+                            + "\"success\":false,\"exists\":false,"
+                            + "\"bailleursDisponibles\":false,\"coutAnnuel\":0,"
+                            + "\"exercice\":\"\",\"nomProjet\":\"\","
+                            + "\"bailleurs\":[],\"activites\":[],\"coutsAnnuels\":{},"
+                            + "\"error\":\""
+                            + UIFormulaireInvestissementScript.escJson(
+                                    "Impossible de récupérer les informations du projet.")
+                            + "\"}");
+                } catch (IOException io) {
+                    LOGGER.log(Level.SEVERE,
+                            "Impossible d'écrire la réponse d'erreur AJAX", io);
+                }
+            }
         }
+    }
+
+    /**
+     * Charge la map nomActivité (normalisé en minuscules) → coût annuel
+     * depuis cout_annuel_activite pour le couple (projetId, exercice).
+     */
+    private Map<String, Long> chargerCoutsAnnuelsParActivite(
+            String projetId, String exercice) {
+
+        Map<String, Long> map = new LinkedHashMap<>();
+        if (projetId == null || projetId.isBlank()
+                || exercice == null || exercice.isBlank()) {
+            return map;
+        }
+
+        try {
+            List<CoutActiviteAnnuel> couts =
+                    coutAnnuelData.listerParProjetEtExercice(projetId, exercice);
+            if (couts != null) {
+                for (CoutActiviteAnnuel c : couts) {
+                    if (c == null) continue;
+                    String activite = c.getActivite();
+                    if (activite == null) continue;
+                    String cle = activite.trim().toLowerCase(Locale.ROOT);
+                    if (cle.isEmpty()) continue;
+                    long montant = c.getCoutAnnuelActivite();
+                    map.put(cle, montant);
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING,
+                    "Coûts annuels indisponibles pour " + projetId
+                            + " / " + exercice, e);
+        }
+        return map;
     }
 
     private void writeJson(HttpServletResponse response, String json)
             throws IOException {
         response.setCharacterEncoding("UTF-8");
         response.setContentType("application/json;charset=UTF-8");
+        LOGGER.fine("[AJAX-INV] writeJson length=" + json.length());
         response.getWriter().write(json);
     }
 
@@ -413,10 +523,11 @@ public class UIFormulaireInvestissement extends HttpServlet {
 
         response.getWriter().write("{"
                 + "\"success\":false,\"exists\":false,"
-                + "\"bailleursDisponibles\":false,\"coutProjet\":0,"
-                + "\"nomProjet\":\"\","
-                + "\"bailleurs\":[],\"activites\":[],"
-                + "\"error\":\"" + UIFormulaireInvestissementScript.escJson(message)
+                + "\"bailleursDisponibles\":false,\"coutAnnuel\":0,"
+                + "\"exercice\":\"\",\"nomProjet\":\"\","
+                + "\"bailleurs\":[],\"activites\":[],\"coutsAnnuels\":{},"
+                + "\"error\":\""
+                + UIFormulaireInvestissementScript.escJson(message)
                 + "\"}");
     }
 

@@ -35,16 +35,15 @@ public final class UIDashboardScripts {
                 projet: "filtreProjet"
             };
 
-            // Debounce léger : absorbe les changements rapides
             const DEBOUNCE_FILTRE_MS = 80;
+
+            // Stratégie B : code spécial Territoire National
+            const CODE_TERRITOIRE_NATIONAL = "00";
 
             let donneesDashboard = null;
             let requeteFiltres = null;
             let requeteDashboard = null;
-
-            // Garde de génération : seule la dernière réponse s'applique
             let generationRequete = 0;
-
             let timerFiltre = null;
 
             // =====================================================
@@ -57,27 +56,16 @@ public final class UIDashboardScripts {
 
             function afficherErreur(message) {
                 const zone = element("dashboardError");
-
-                if (!zone) {
-                    console.error(message);
-                    return;
-                }
-
+                if (!zone) { console.error(message); return; }
                 zone.textContent = message || "";
                 zone.style.display = message ? "block" : "none";
             }
 
-            function masquerErreur() {
-                afficherErreur("");
-            }
+            function masquerErreur() { afficherErreur(""); }
 
             function valeurNumerique(value) {
-                if (value === null || value === undefined || value === "") {
-                    return 0;
-                }
-
+                if (value === null || value === undefined || value === "") return 0;
                 const nombre = Number(value);
-
                 return Number.isFinite(nombre) ? nombre : 0;
             }
 
@@ -88,7 +76,6 @@ public final class UIDashboardScripts {
                 });
             }
 
-            // Format comptable : séparateur de milliers + virgule décimale
             function formaterComptable(value, decimales = 0) {
                 return valeurNumerique(value).toLocaleString("fr-FR", {
                     minimumFractionDigits: decimales,
@@ -103,11 +90,27 @@ public final class UIDashboardScripts {
             }
 
             // =====================================================
+            // DÉPARTEMENTS : TERRITOIRE NATIONAL (Stratégie B)
+            // =====================================================
+
+            function estTerritoireNational(code) {
+                if (code === null || code === undefined) return false;
+                const valeur = String(code).trim();
+                return valeur === CODE_TERRITOIRE_NATIONAL || valeur === "0";
+            }
+
+            function libelleDepartement(code, libelleParDefaut) {
+                if (estTerritoireNational(code)) {
+                    return "Territoire National";
+                }
+                return libelleParDefaut || String(code ?? "");
+            }
+
+            // =====================================================
             // COMMUNICATION AVEC LE SERVEUR
             // =====================================================
 
             async function requeteJSON(url, options = {}) {
-
                 const response = await fetch(url, {
                     method: options.method || "GET",
                     credentials: "same-origin",
@@ -120,7 +123,6 @@ public final class UIDashboardScripts {
                 });
 
                 let resultat;
-
                 try {
                     resultat = await response.json();
                 } catch (error) {
@@ -149,11 +151,9 @@ public final class UIDashboardScripts {
             }
 
             function extrairePayload(response) {
-
                 if (!response) {
                     throw new Error("Réponse vide du serveur.");
                 }
-
                 if (response.success === false) {
                     throw new Error(
                         response.message ||
@@ -161,12 +161,9 @@ public final class UIDashboardScripts {
                         "Erreur lors du chargement des données."
                     );
                 }
-
-                if (response.data !== undefined &&
-                    response.data !== null) {
+                if (response.data !== undefined && response.data !== null) {
                     return response.data;
                 }
-
                 return response;
             }
 
@@ -175,114 +172,65 @@ public final class UIDashboardScripts {
             // =====================================================
 
             function obtenirValeurOption(item) {
-
-                if (item === null || item === undefined) {
-                    return "";
-                }
-
-                if (typeof item !== "object") {
-                    return String(item);
-                }
+                if (item === null || item === undefined) return "";
+                if (typeof item !== "object") return String(item);
 
                 return String(
-                    item.value ??
-                    item.id ??
-                    item.code ??
-                    item.nom ??
-                    item.libelle ??
-                    item.label ??
-                    item.exerciceFiscal ??
-                    item.pouvoir ??
-                    item.secteur ??
-                    item.entite ??
-                    item.departement ??
-                    item.bailleur ??
-                    item.projetId ??
-                    ""
+                    item.value ?? item.id ?? item.code ?? item.nom ??
+                    item.libelle ?? item.label ?? item.exerciceFiscal ??
+                    item.pouvoir ?? item.secteur ?? item.entite ??
+                    item.departement ?? item.bailleur ?? item.projetId ?? ""
                 );
             }
 
             function obtenirLibelleOption(item) {
-
-                if (item === null || item === undefined) {
-                    return "";
-                }
-
-                if (typeof item !== "object") {
-                    return String(item);
-                }
+                if (item === null || item === undefined) return "";
+                if (typeof item !== "object") return String(item);
 
                 return String(
-                    item.label ??
-                    item.libelle ??
-                    item.nom ??
-                    item.description ??
-                    item.exerciceFiscal ??
-                    item.pouvoir ??
-                    item.secteur ??
-                    item.entite ??
-                    item.departement ??
-                    item.bailleur ??
-                    item.value ??
-                    item.code ??
-                    item.id ??
-                    item.projetId ??
-                    ""
+                    item.label ?? item.libelle ?? item.nom ??
+                    item.description ?? item.exerciceFiscal ??
+                    item.pouvoir ?? item.secteur ?? item.entite ??
+                    item.departement ?? item.bailleur ??
+                    item.value ?? item.code ?? item.id ??
+                    item.projetId ?? ""
                 );
             }
 
             function remplirSelect(id, valeurs, texteDefaut) {
-
                 const select = element(id);
-
-                if (!select) {
-                    console.warn("Select introuvable :", id);
-                    return;
-                }
+                if (!select) { console.warn("Select introuvable :", id); return; }
 
                 const ancienneValeur = select.value;
-
                 select.innerHTML = "";
 
                 const optionDefaut = document.createElement("option");
                 optionDefaut.value = "";
                 optionDefaut.textContent = texteDefaut;
-
                 select.appendChild(optionDefaut);
 
                 if (!Array.isArray(valeurs)) {
-                    console.warn(
-                        "Les données du filtre ne sont pas un tableau :",
-                        id,
-                        valeurs
-                    );
+                    console.warn("Données non tableau :", id, valeurs);
                     return;
                 }
 
                 const dejaAjoutes = new Set();
 
                 valeurs.forEach(item => {
-
                     const valeur = obtenirValeurOption(item);
                     const libelle = obtenirLibelleOption(item);
 
-                    if (!valeur || dejaAjoutes.has(valeur)) {
-                        return;
-                    }
-
+                    if (!valeur || dejaAjoutes.has(valeur)) return;
                     dejaAjoutes.add(valeur);
 
                     const option = document.createElement("option");
                     option.value = valeur;
                     option.textContent = libelle || valeur;
-
                     select.appendChild(option);
                 });
 
                 if (ancienneValeur &&
-                    [...select.options].some(
-                        option => option.value === ancienneValeur
-                    )) {
+                    [...select.options].some(o => o.value === ancienneValeur)) {
                     select.value = ancienneValeur;
                 }
             }
@@ -292,20 +240,13 @@ public final class UIDashboardScripts {
             // =====================================================
 
             async function chargerFiltres() {
-
-                if (requeteFiltres) {
-                    requeteFiltres.abort();
-                }
-
+                if (requeteFiltres) requeteFiltres.abort();
                 requeteFiltres = new AbortController();
 
                 try {
-
                     const response = await requeteJSON(
-                        API_FILTRES,
-                        { signal: requeteFiltres.signal }
+                        API_FILTRES, { signal: requeteFiltres.signal }
                     );
-
                     const data = extrairePayload(response);
 
                     remplirSelect(SELECTEURS.exercice, data.exercices, "Tous les exercices");
@@ -319,19 +260,10 @@ public final class UIDashboardScripts {
                     console.log("Filtres chargés avec succès.", data);
 
                 } catch (error) {
-
-                    if (error.name === "AbortError") {
-                        return;
-                    }
-
-                    console.error(
-                        "Erreur lors du chargement des filtres :",
-                        error
-                    );
-
+                    if (error.name === "AbortError") return;
+                    console.error("Erreur chargement filtres :", error);
                     afficherErreur(
-                        "Impossible de charger les filtres : " +
-                        error.message
+                        "Impossible de charger les filtres : " + error.message
                     );
                 }
             }
@@ -341,34 +273,24 @@ public final class UIDashboardScripts {
             // =====================================================
 
             function obtenirFiltres() {
-
                 const filtres = {};
-
                 Object.entries(SELECTEURS).forEach(([cle, id]) => {
-
                     const select = element(id);
-
                     if (select && select.value !== "") {
                         filtres[cle] = select.value;
                     }
                 });
-
                 return filtres;
             }
 
             function construireURLDashboard() {
-
                 const params = new URLSearchParams();
                 const filtres = obtenirFiltres();
-
                 Object.entries(filtres).forEach(([cle, valeur]) => {
                     params.set(cle, valeur);
                 });
-
                 const query = params.toString();
-
-                return API_DASHBOARD +
-                    (query ? "?" + query : "");
+                return API_DASHBOARD + (query ? "?" + query : "");
             }
 
             // =====================================================
@@ -376,10 +298,7 @@ public final class UIDashboardScripts {
             // =====================================================
 
             function actualiserKPI(data) {
-
-                if (!data) {
-                    return;
-                }
+                if (!data) return;
 
                 const nbProjets = valeurNumerique(data.nbProjets);
                 const nbAlineas = valeurNumerique(data.nbAlineas);
@@ -390,9 +309,7 @@ public final class UIDashboardScripts {
 
                 const afficher = (id, valeur) => {
                     const cible = element(id);
-                    if (cible) {
-                        cible.textContent = valeur;
-                    }
+                    if (cible) cible.textContent = valeur;
                 };
 
                 afficher("kpiNombreProjets", formaterComptable(nbProjets));
@@ -403,19 +320,15 @@ public final class UIDashboardScripts {
                 afficher("kpiTauxAllocation", formaterPourcentage(tauxAllocation));
 
                 const barre = element("kpiTauxAllocationBar");
-
                 if (barre) {
                     const tauxVisuel = Math.max(0, Math.min(100, tauxAllocation));
-
-                    barre.style.width = tauxVisuel +
-                        String.fromCharCode(37);
+                    barre.style.width = tauxVisuel + String.fromCharCode(37);
                 }
 
                 afficher(
                     "kpiTauxAllocationHint",
                     nbProjets > 0
-                        ? formaterComptable(nbProjets) +
-                          " projet(s) enregistré(s)"
+                        ? formaterComptable(nbProjets) + " projet(s) enregistré(s)"
                         : "Aucun projet enregistré"
                 );
             }
@@ -425,18 +338,11 @@ public final class UIDashboardScripts {
             // =====================================================
 
             function actualiserGraphiques(data) {
-
-                if (!data) {
-                    return;
-                }
-
+                if (!data) return;
                 if (!window.UIDashboardCharts) {
-                    afficherErreur(
-                        "Le module des graphiques n'est pas chargé."
-                    );
+                    afficherErreur("Le module des graphiques n'est pas chargé.");
                     return;
                 }
-
                 window.UIDashboardCharts.actualiser(data);
             }
 
@@ -444,28 +350,16 @@ public final class UIDashboardScripts {
             // ÉTAT VISUEL PENDANT LE CHARGEMENT
             // =====================================================
 
-            // Seul le bouton Réinitialiser est désactivé : les listes
-            // restent actives pour ne pas perdre le focus clavier.
-            // La garde "generationRequete" évite les réponses obsolètes.
             function setBoutonsFiltresEnAttente(actif) {
-
-                const boutonReinitialiser =
-                    element("btnReinitialiserFiltres");
-
+                const boutonReinitialiser = element("btnReinitialiserFiltres");
                 if (boutonReinitialiser) {
                     boutonReinitialiser.disabled = !!actif;
-                    boutonReinitialiser.classList.toggle(
-                        "is-loading",
-                        !!actif
-                    );
+                    boutonReinitialiser.classList.toggle("is-loading", !!actif);
                 }
             }
 
             function setEtatChargement(actif) {
-                document.body.classList.toggle(
-                    "dashboard-loading",
-                    !!actif
-                );
+                document.body.classList.toggle("dashboard-loading", !!actif);
             }
 
             // =====================================================
@@ -473,11 +367,7 @@ public final class UIDashboardScripts {
             // =====================================================
 
             async function chargerDashboard() {
-
-                if (requeteDashboard) {
-                    requeteDashboard.abort();
-                }
-
+                if (requeteDashboard) requeteDashboard.abort();
                 requeteDashboard = new AbortController();
 
                 const maGeneration = ++generationRequete;
@@ -487,18 +377,14 @@ public final class UIDashboardScripts {
                 setEtatChargement(true);
 
                 try {
-
                     const response = await requeteJSON(
                         construireURLDashboard(),
                         { signal: requeteDashboard.signal }
                     );
 
-                    if (maGeneration !== generationRequete) {
-                        return;
-                    }
+                    if (maGeneration !== generationRequete) return;
 
                     const data = extrairePayload(response);
-
                     donneesDashboard = data;
 
                     actualiserKPI(data.kpis || {});
@@ -507,27 +393,15 @@ public final class UIDashboardScripts {
                     console.log("Dashboard chargé avec succès.", data);
 
                 } catch (error) {
+                    if (error.name === "AbortError") return;
+                    if (maGeneration !== generationRequete) return;
 
-                    if (error.name === "AbortError") {
-                        return;
-                    }
-
-                    if (maGeneration !== generationRequete) {
-                        return;
-                    }
-
-                    console.error(
-                        "Erreur de chargement du dashboard :",
-                        error
-                    );
-
+                    console.error("Erreur chargement dashboard :", error);
                     afficherErreur(
-                        "Impossible de charger le tableau de bord : " +
-                        error.message
+                        "Impossible de charger le tableau de bord : " + error.message
                     );
 
                 } finally {
-
                     if (maGeneration === generationRequete) {
                         setBoutonsFiltresEnAttente(false);
                         setEtatChargement(false);
@@ -536,36 +410,22 @@ public final class UIDashboardScripts {
             }
 
             // =====================================================
-            // APPLICATION DES FILTRES (automatique, avec debounce)
+            // APPLICATION DES FILTRES
             // =====================================================
 
             function appliquerFiltres() {
-
-                if (timerFiltre) {
-                    clearTimeout(timerFiltre);
-                }
-
+                if (timerFiltre) clearTimeout(timerFiltre);
                 timerFiltre = setTimeout(() => {
                     timerFiltre = null;
                     chargerDashboard();
                 }, DEBOUNCE_FILTRE_MS);
             }
 
-            // =====================================================
-            // RÉINITIALISATION DES FILTRES
-            // =====================================================
-
             function reinitialiserFiltres() {
-
                 Object.values(SELECTEURS).forEach(id => {
-
                     const select = element(id);
-
-                    if (select) {
-                        select.selectedIndex = 0;
-                    }
+                    if (select) select.selectedIndex = 0;
                 });
-
                 chargerDashboard();
             }
 
@@ -574,31 +434,17 @@ public final class UIDashboardScripts {
             // =====================================================
 
             function initialiserEvenements() {
-
-                const boutonReinitialiser =
-                    element("btnReinitialiserFiltres");
-
+                const boutonReinitialiser = element("btnReinitialiserFiltres");
                 if (boutonReinitialiser) {
-                    boutonReinitialiser.addEventListener(
-                        "click",
-                        reinitialiserFiltres
-                    );
+                    boutonReinitialiser.addEventListener("click", reinitialiserFiltres);
                 }
 
                 Object.values(SELECTEURS).forEach(id => {
-
                     const select = element(id);
-
-                    if (!select) {
-                        return;
-                    }
-
+                    if (!select) return;
                     select.addEventListener("change", appliquerFiltres);
-
                     select.addEventListener("keydown", event => {
-                        if (event.key === "Enter") {
-                            appliquerFiltres();
-                        }
+                        if (event.key === "Enter") appliquerFiltres();
                     });
                 });
             }
@@ -608,34 +454,23 @@ public final class UIDashboardScripts {
             // =====================================================
 
             async function initialiserDashboard() {
-
                 initialiserEvenements();
-
                 if (!window.Chart) {
-                    afficherErreur(
-                        "La bibliothèque Chart.js n'a pas été chargée."
-                    );
+                    afficherErreur("La bibliothèque Chart.js n'a pas été chargée.");
                     return;
                 }
-
                 await chargerFiltres();
                 await chargerDashboard();
             }
 
             if (document.readyState === "loading") {
-
-                document.addEventListener(
-                    "DOMContentLoaded",
-                    initialiserDashboard
-                );
-
+                document.addEventListener("DOMContentLoaded", initialiserDashboard);
             } else {
-
                 initialiserDashboard();
             }
 
             // =====================================================
-            // ACCÈS POUR LE DÉBOGAGE
+            // ACCÈS POUR LE DÉBOGAGE (et pour UIDashboardCharts)
             // =====================================================
 
             window.UIDashboard = {
@@ -643,6 +478,10 @@ public final class UIDashboardScripts {
                 chargerDashboard,
                 appliquerFiltres,
                 reinitialiserFiltres,
+
+                // Stratégie B : helpers exposés
+                estTerritoireNational,
+                libelleDepartement,
 
                 getDonnees() {
                     return donneesDashboard;

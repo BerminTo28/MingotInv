@@ -398,7 +398,9 @@ if ("delete".equals(action)) {
         try {
             Acces acces = (Acces) session.getAttribute(SESS_ACCES);
             if (acces == null) {
-                acces = new AccesData().read(userId);
+                try (AccesData accesData = new AccesData()) {
+                    acces = accesData.read(userId);
+                }
                 if (acces != null) session.setAttribute(SESS_ACCES, acces);
             }
             if (acces == null) {

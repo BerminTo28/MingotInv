@@ -3,10 +3,6 @@ public class UIDashboardStructure {
     private UIDashboardStructure() {
     }
 
-    /**
-     * Génère une carte de graphique : titre, sous-titre, canvas
-     * et message "aucune donnée" (id du canvas + "Empty").
-     */
     private static void chartCard(
             StringBuilder html,
             String classes,

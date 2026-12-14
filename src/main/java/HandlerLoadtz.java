@@ -623,8 +623,8 @@ private ThemeDefined chargerTheme(HttpServletRequest request) {
 
         Acces acces = (Acces) session.getAttribute(SESS_ACCES);
         if (acces == null) {
-            try {
-                acces = new AccesData().read(email);
+            try (AccesData accesData = new AccesData()) {
+                acces = accesData.read(email);
                 if (acces != null) {
                     session.setAttribute(SESS_ACCES, acces);
                     LOGGER.fine(() -> "🔑 Acces chargées depuis la base pour " + email);

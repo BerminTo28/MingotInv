@@ -70,6 +70,38 @@ public class DepartementData {
         return departements;
     }
 
+    public List<Departement> listerDepuisInvestissements(Connection conn) throws SQLException {
+        List<Departement> departements = new ArrayList<>();
+        String sql = """
+                SELECT DISTINCT
+                    TRIM(departement) AS code
+                FROM investissements
+                WHERE departement IS NOT NULL
+                    AND TRIM(departement) <> ''
+                ORDER BY code
+                """;
+        List<Departement> referentiels = listerTous(conn);
+
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String code = rs.getString("code");
+                String codeReferentiel = code.matches("\\d")
+                        ? "0" + code
+                        : code;
+                Departement referentiel = referentiels.stream()
+                        .filter(d -> d.getCode().equals(codeReferentiel))
+                        .findFirst()
+                        .orElse(null);
+                departements.add(new Departement(
+                        code,
+                        referentiel == null ? code : referentiel.getNom(),
+                        referentiel == null ? null : referentiel.getRegion()));
+            }
+        }
+        return departements;
+    }
+
     public List<Departement> listerTous() throws SQLException {
         try (Connection conn = DatabaseConnection.getInstance().getConnection()) {
             return listerTous(conn);

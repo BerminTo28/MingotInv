@@ -144,16 +144,44 @@ public class UIGraphiqueWeb extends HttpServlet {
     }
 
 
-    private Map<String, Investissement> chargerContexteProjets() {
-        Map<String, Investissement> ctx = new HashMap<>();
+    private Map<String, List<Investissement>> chargerContexteProjets() {
+        Map<String, List<Investissement>> ctx = new HashMap<>();
         List<Investissement> alineas = investissementData.findAllAlineas();
         if (alineas == null) return ctx;
 
         for (Investissement inv : alineas) {
             if (inv == null || inv.getProjetId() == null) continue;
-            ctx.putIfAbsent(inv.getProjetId(), inv);
+            List<Investissement> contexte = ctx.computeIfAbsent(
+                    inv.getProjetId(), k -> new ArrayList<>());
+            boolean dejaPresent = contexte.stream()
+                    .anyMatch(i -> Objects.equals(
+                            Constantes.normalizeDepartmentCode(i.getDepartement()),
+                            Constantes.normalizeDepartmentCode(inv.getDepartement())));
+            if (!dejaPresent) {
+                contexte.add(inv);
+            }
         }
         return ctx;
+    }
+
+    private Investissement premierContexte(
+            Map<String, List<Investissement>> ctx,
+            String projetId) {
+        if (ctx == null || projetId == null) return null;
+        List<Investissement> contexte = ctx.get(projetId);
+        return contexte == null || contexte.isEmpty()
+                ? null : contexte.get(0);
+    }
+
+    private List<String> contexteDepartements(
+            Map<String, List<Investissement>> ctx,
+            String projetId) {
+        if (ctx == null || projetId == null) return Collections.emptyList();
+        return ctx.getOrDefault(projetId, Collections.emptyList()).stream()
+                .map(i -> Constantes.getDepartementLibelle(
+                        Constantes.normalizeDepartmentCode(i.getDepartement())))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
     }
 
     // ============================================================
@@ -161,14 +189,14 @@ public class UIGraphiqueWeb extends HttpServlet {
     // ============================================================
     private List<Reamenagement> filterData(List<Reamenagement> allData,
                                            GraphConfig cfg,
-                                           Map<String, Investissement> ctx) {
+                                           Map<String, List<Investissement>> ctx) {
         if (allData == null) return new ArrayList<>();
 
         return allData.stream()
                 .filter(r -> {
                     if (r == null) return false;
-                    Investissement inv = (r.getProjetIdSource() != null)
-                            ? ctx.get(r.getProjetIdSource()) : null;
+                    Investissement inv = premierContexte(
+                            ctx, r.getProjetIdSource());
 
                     boolean matchAnnee = cfg.annees == null
                             || cfg.annees.contains(Objects.toString(r.getExerciceFiscal(), ""));
@@ -193,12 +221,10 @@ public class UIGraphiqueWeb extends HttpServlet {
                     boolean matchEntite = cfg.entites == null
                             || (sigle != null && cfg.entites.contains(sigle));
 
-                    String deptLib = (inv != null)
-                            ? Constantes.getDepartementLibelle(
-                                    Constantes.normalizeDepartmentCode(inv.getDepartement()))
-                            : null;
                     boolean matchDepartement = cfg.departements == null
-                            || (deptLib != null && cfg.departements.contains(deptLib));
+                            || contexteDepartements(ctx, r.getProjetIdSource())
+                                    .stream()
+                                    .anyMatch(cfg.departements::contains);
 
                     String bailleur = r.getTypeBailleur();
                     if ((bailleur == null || bailleur.isBlank()) && inv != null) {
@@ -220,7 +246,7 @@ public class UIGraphiqueWeb extends HttpServlet {
     // ============================================================
     private Map<String, Double> aggregateData(List<Reamenagement> data,
                                               GraphConfig cfg,
-                                              Map<String, Investissement> ctx) {
+                                              Map<String, List<Investissement>> ctx) {
         Map<String, Double> result = new LinkedHashMap<>();
         if (data == null || data.isEmpty()) return result;
 
@@ -231,12 +257,26 @@ public class UIGraphiqueWeb extends HttpServlet {
         Map<String, List<Reamenagement>> groups = new LinkedHashMap<>();
         for (Reamenagement r : data) {
             if (r == null) continue;
-            Investissement inv = (r.getProjetIdSource() != null)
-                    ? ctx.get(r.getProjetIdSource()) : null;
+            List<Investissement> contexte = r.getProjetIdSource() == null
+                    ? Collections.emptyList()
+                    : ctx.getOrDefault(r.getProjetIdSource(), Collections.emptyList());
 
-            String key = getValueForVariable(r, inv, variableCol);
-            if (key == null) key = "";
-            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+            if ("departement".equals(variableCol)) {
+                if (contexte.isEmpty()) {
+                    groups.computeIfAbsent("", k -> new ArrayList<>()).add(r);
+                } else {
+                    for (Investissement inv : contexte) {
+                        String key = getValueForVariable(r, inv, variableCol);
+                        if (key == null) key = "";
+                        groups.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+                    }
+                }
+            } else {
+                Investissement inv = contexte.isEmpty() ? null : contexte.get(0);
+                String key = getValueForVariable(r, inv, variableCol);
+                if (key == null) key = "";
+                groups.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+            }
         }
 
         for (Map.Entry<String, List<Reamenagement>> entry : groups.entrySet()) {
@@ -854,7 +894,7 @@ public class UIGraphiqueWeb extends HttpServlet {
 
         List<Reamenagement> allReam = reamenagementData.findAll();
         if (allReam == null) allReam = new ArrayList<>();
-        Map<String, Investissement> ctx = chargerContexteProjets();
+        Map<String, List<Investissement>> ctx = chargerContexteProjets();
 
         List<String> annees = allReam.stream()
                 .map(Reamenagement::getExerciceFiscal)
@@ -869,6 +909,7 @@ public class UIGraphiqueWeb extends HttpServlet {
         sb.append(buildFilterGroup("Type de transfert", "types", cfg.types, typesReam));
 
         List<String> pouvoirs = ctx.values().stream()
+                .flatMap(List::stream)
                 .map(i -> Constantes.getPouvoirLibelle(i.getPouvoir()))
                 .filter(s -> s != null && !s.isBlank())
                 .distinct().sorted()
@@ -876,6 +917,7 @@ public class UIGraphiqueWeb extends HttpServlet {
         sb.append(buildFilterGroup("Pouvoir", "pouvoirs", cfg.pouvoirs, pouvoirs));
 
         List<String> secteurs = ctx.values().stream()
+                .flatMap(List::stream)
                 .map(i -> Constantes.getSecteurLibelle(i.getSecteur()))
                 .filter(s -> s != null && !s.isBlank())
                 .distinct().sorted()
@@ -883,6 +925,7 @@ public class UIGraphiqueWeb extends HttpServlet {
         sb.append(buildFilterGroup("Secteur", "secteurs", cfg.secteurs, secteurs));
 
         List<String> entites = ctx.values().stream()
+                .flatMap(List::stream)
                 .map(i -> Constantes.getSigleFromCode(String.format("%04d", i.getEntite())))
                 .filter(s -> s != null && !s.isBlank())
                 .distinct().sorted()
@@ -890,6 +933,7 @@ public class UIGraphiqueWeb extends HttpServlet {
         sb.append(buildFilterGroup("Entité (Ministère)", "entites", cfg.entites, entites));
 
         List<String> departements = ctx.values().stream()
+                .flatMap(List::stream)
                 .map(i -> Constantes.getDepartementLibelle(
                         Constantes.normalizeDepartmentCode(i.getDepartement())))
                 .filter(s -> s != null && !s.isBlank())
@@ -1017,7 +1061,7 @@ public class UIGraphiqueWeb extends HttpServlet {
         List<Reamenagement> allData = reamenagementData.findAll();
         if (allData == null) allData = new ArrayList<>();
 
-        Map<String, Investissement> ctx = chargerContexteProjets();
+        Map<String, List<Investissement>> ctx = chargerContexteProjets();
 
         List<Reamenagement> filteredData = filterData(allData, cfg, ctx);
         Map<String, Double> dataMap = aggregateData(filteredData, cfg, ctx);

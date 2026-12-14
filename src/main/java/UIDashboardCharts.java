@@ -1,7 +1,7 @@
 public class UIDashboardCharts {
 
     private UIDashboardCharts() {
-        // Classe utilitaire
+
     }
 
     public static String generer() {
@@ -11,13 +11,13 @@ public class UIDashboardCharts {
 "use strict";
 window.UIDashboardCharts = (() => {
 
-    /* ========================================================
-       1. CONSTANTES
-       ======================================================== */
 
     const FONT = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
     const GRILLE = "rgba(148,163,184,0.18)";
     const GRIS_AUTRES = "#cbd5e1";
+
+    const CODE_TERRITOIRE_NATIONAL = "00";
+    const COULEUR_TERRITOIRE_NATIONAL = "#888888";
 
     const LABEL_KEYS = [
         "label", "libelle", "nom", "name", "description",
@@ -47,10 +47,6 @@ window.UIDashboardCharts = (() => {
     let initialised = false;
     let defautsAppliques = false;
 
-    /* ========================================================
-       2. UTILITAIRES
-       ======================================================== */
-
     function nombre(value) {
         if (value === null || value === undefined || value === "") {
             return 0;
@@ -63,7 +59,6 @@ window.UIDashboardCharts = (() => {
         return (value === null || value === undefined) ? "" : String(value);
     }
 
-    /** exerciceFiscal, exercice_fiscal, EXERCICE_FISCAL → "exercicefiscal" */
     function norm(cle) {
         return String(cle).toLowerCase().replace(/[^a-z0-9]/g, "");
     }
@@ -152,9 +147,30 @@ window.UIDashboardCharts = (() => {
         return canvas;
     }
 
-    /* ========================================================
-       3. THÈME (couleurs lues dans les variables CSS)
-       ======================================================== */
+    function estTerritoireNational(code) {
+        // Priorité au helper exposé par UIDashboardScripts
+        if (window.UIDashboard && typeof window.UIDashboard.estTerritoireNational === "function") {
+            return window.UIDashboard.estTerritoireNational(code);
+        }
+        // Repli local
+        const valeur = String(code ?? "").trim();
+        return valeur === CODE_TERRITOIRE_NATIONAL || valeur === "0";
+    }
+
+    function estItemTerritoireNational(item) {
+        return estTerritoireNational(item.code)
+            || item.label === "Territoire National"
+            || item.label === "Territoire National (00)";
+    }
+
+    function libelleDepartement(code, libelleParDefaut) {
+        if (window.UIDashboard && typeof window.UIDashboard.libelleDepartement === "function") {
+            return window.UIDashboard.libelleDepartement(code, libelleParDefaut);
+        }
+        return estTerritoireNational(code)
+            ? "Territoire National"
+            : (libelleParDefaut || String(code ?? ""));
+    }
 
     function cssVar(nom, defaut) {
         const v = getComputedStyle(document.documentElement)
@@ -181,9 +197,6 @@ window.UIDashboardCharts = (() => {
         ];
     }
 
-    /* ========================================================
-       4. NORMALISATION DES DONNÉES
-       ======================================================== */
 
     function lignes(donnees) {
 
@@ -205,7 +218,6 @@ window.UIDashboardCharts = (() => {
             }));
         }
 
-        // Objet indexé : { "2023": 1500, "2024": {allocation: 1, cout: 2} }
         return Object.entries(donnees).map(([cle, v]) =>
             (v !== null && typeof v === "object")
                 ? Object.assign({ label: cle }, v)
@@ -264,19 +276,24 @@ window.UIDashboardCharts = (() => {
 
             if (ligne === null || ligne === undefined) {
                 return { label: defaut, valeur: 0, alloc: 0, cout: 0,
-                         aAlloc: false, aCout: false };
+                         aAlloc: false, aCout: false, code: null };
             }
 
             if (typeof ligne !== "object") {
                 return { label: texte(ligne), valeur: nombre(ligne),
-                         alloc: 0, cout: 0, aAlloc: false, aCout: false };
+                         alloc: 0, cout: 0, aAlloc: false, aCout: false,
+                         code: null };
             }
 
             const alloc = premier(ligne, ALLOC_KEYS);
             const cout = premier(ligne, COUT_KEYS);
 
+            const codeBrut = premier(ligne, ["code", "valeurCode", "rawCode"]);
+            const labelBrut = texte(premier(ligne, LABEL_KEYS) ?? defaut);
+
             return {
-                label: texte(premier(ligne, LABEL_KEYS) ?? defaut),
+                label: labelBrut,
+                code: codeBrut !== undefined ? String(codeBrut) : null,
                 valeur: nombre(premier(ligne, VALEUR_KEYS)),
                 alloc: nombre(alloc),
                 cout: nombre(cout),
@@ -294,7 +311,6 @@ window.UIDashboardCharts = (() => {
         return liste.slice().sort((a, b) => b[cle] - a[cle]);
     }
 
-    /** Garde les n premiers et regroupe le reste dans "Autres". */
     function regrouper(liste, n) {
 
         const tri = trierDesc(liste, "valeur");
@@ -310,9 +326,18 @@ window.UIDashboardCharts = (() => {
         ]);
     }
 
-    /* ========================================================
-       5. OPTIONS COMMUNES
-       ======================================================== */
+    function regrouperEnPreservantTerritoireNational(liste, n) {
+
+        const tn = liste.filter(estItemTerritoireNational);
+        const autres = liste.filter(x => !estItemTerritoireNational(x));
+
+        const regroupes = regrouper(autres, n);
+
+        // Le Territoire National est toujours en dernier
+        tn.forEach(x => regroupes.push(x));
+
+        return regroupes;
+    }
 
     function appliquerDefauts(c) {
 
@@ -379,10 +404,6 @@ window.UIDashboardCharts = (() => {
             }
         };
     }
-
-    /* ========================================================
-       6. OPTIONS PAR FAMILLE DE GRAPHIQUE
-       ======================================================== */
 
     function optionsBarres(c, horizontal, avecLegende, avecValeurs) {
 
@@ -484,7 +505,6 @@ window.UIDashboardCharts = (() => {
         return o;
     }
 
-    /** Texte "TOTAL" au centre de l'anneau. */
     function pluginCentre(c) {
         return {
             id: "centreTotal",
@@ -519,10 +539,6 @@ window.UIDashboardCharts = (() => {
             }
         };
     }
-
-    /* ========================================================
-       7. CRÉATION OU ACTUALISATION
-       ======================================================== */
 
     function basculerVide(id, canvas, vide) {
         const message = getElement(id + "Empty");
@@ -606,12 +622,6 @@ window.UIDashboardCharts = (() => {
         };
     }
 
-    /* ========================================================
-       8. LES SEPT GRAPHIQUES
-       ======================================================== */
-
-    /* 8.1 Évolution : colonnes allocation / coût + courbe du ratio */
-
     function graphiqueEvolution(rows, c) {
 
         const liste = items(rows).sort(
@@ -622,7 +632,6 @@ window.UIDashboardCharts = (() => {
 
         if (estDouble(liste)) {
 
-            // Même définition que le KPI : allocations / coût des projets
             const taux = liste.map(x =>
                 x.cout > 0 ? Math.round((x.alloc / x.cout) * 1000) / 10 : null
             );
@@ -653,7 +662,6 @@ window.UIDashboardCharts = (() => {
             ];
 
             const options = optionsBarres(c, false, true, false);
-
             libellesComplets(options);
 
             options.scales.y1 = {
@@ -690,14 +698,11 @@ window.UIDashboardCharts = (() => {
         }];
 
         const options = optionsBarres(c, false, false, false);
-
         libellesComplets(options);
 
         creerOuActualiser("chartEvolutionBudget", "line",
             labels, datasets, options);
     }
-
-    /* 8.2 Pouvoir : anneau (peu de catégories, notion de part) */
 
     function graphiquePouvoir(rows, c) {
 
@@ -738,27 +743,40 @@ window.UIDashboardCharts = (() => {
             optionsBarres(c, true, false, true));
     }
 
-    /* 8.4 Département : colonnes triées */
-
     function graphiqueDepartement(rows, c) {
 
-        const liste = regrouper(items(rows).filter(x => x.valeur > 0), 10);
+        const bruts = items(rows).filter(x => x.valeur > 0);
+
+        // Stratégie B : le Territoire National est isolé et préservé
+        const liste = regrouperEnPreservantTerritoireNational(bruts, 10);
+        const labels = liste.map(x => {
+            const estTN = estItemTerritoireNational(x);
+            return estTN
+                ? libelleDepartement(x.code, x.label)
+                : x.label;
+        });
+
+        // Couleur grise pour le Territoire National
+        const couleurs = liste.map(x => {
+            if (estItemTerritoireNational(x)) {
+                return COULEUR_TERRITOIRE_NATIONAL;
+            }
+            return x.autres ? GRIS_AUTRES : c.tertiaire;
+        });
 
         const datasets = [
             serieBarres(
                 "Montant",
                 liste.map(x => x.valeur),
-                liste.map(x => x.autres ? GRIS_AUTRES : c.tertiaire),
+                couleurs,
                 { maxBarThickness: 44 }
             )
         ];
 
         creerOuActualiser("chartDepartement", "bar",
-            liste.map(x => x.label), datasets,
+            labels, datasets,
             optionsBarres(c, false, false, true));
     }
-
-    /* 8.5 Top 10 projets : allocation vs coût si disponibles */
 
     function graphiqueTopProjets(rows, c) {
 
@@ -794,10 +812,6 @@ window.UIDashboardCharts = (() => {
             liste.map(x => x.label), datasets,
             optionsBarres(c, true, false, true));
     }
-
-    /* ========================================================
-       9. ACTUALISATION GLOBALE
-       ======================================================== */
 
     function actualiser(data) {
 
@@ -863,16 +877,17 @@ window.UIDashboardCharts = (() => {
         });
     }
 
-    /* ========================================================
-       10. API PUBLIQUE
-       ======================================================== */
 
     return {
         actualiser,
         detruireTout,
         redimensionner,
         estInitialise: () => initialised,
-        obtenirInstances: () => ({ ...instances })
+        obtenirInstances: () => ({ ...instances }),
+
+        // Helpers exposés pour tests / usage externe
+        estTerritoireNational,
+        libelleDepartement
     };
 
 })();

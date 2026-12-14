@@ -110,8 +110,10 @@ public class HandlerRapportDasip extends HttpServlet {
                 session.setAttribute("themeDefined", themeDefined);
             }
 
-            AccesData accesData = new AccesData(conn);
-            Acces acces = accesData.read(userEmail);
+            Acces acces;
+            try (AccesData accesData = new AccesData(conn)) {
+                acces = accesData.read(userEmail);
+            }
             if (acces == null || !acces.isAccesConnexion() || acces.getModules() == null) {
                 envoyerHtml(response,
                         UIFormulaireRapportDasip.renderError(
@@ -287,8 +289,10 @@ public class HandlerRapportDasip extends HttpServlet {
                 themeDefined = ThemeDefined.fromThemeConfig(themeCourant);
             }
 
-            AccesData accesData = new AccesData(conn);
-            Acces acces = accesData.read(userEmail);
+            Acces acces;
+            try (AccesData accesData = new AccesData(conn)) {
+                acces = accesData.read(userEmail);
+            }
             if (acces == null || !acces.isAccesConnexion() || acces.getModules() == null) {
                 renderError(request, response, session, userEmail, 0,
                         themeCourant, themeDefined,

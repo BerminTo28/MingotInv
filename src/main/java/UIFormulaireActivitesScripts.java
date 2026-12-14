@@ -105,10 +105,6 @@ final class UIFormulaireActivitesScripts {
                 let soumissionEnCours = false;
                 let fermetureEnCours = false;
 
-                // ==================================================
-                // MESSAGES
-                // ==================================================
-
                 function afficherToast(
                     message,
                     type = 'success',
@@ -155,10 +151,6 @@ final class UIFormulaireActivitesScripts {
                         elements.projet.disabled = !!actif;
                     }
                 }
-
-                // ==================================================
-                // FERMETURE ET RETOUR À L'INTERFACE
-                // ==================================================
 
                 function fermerFormulaire(projetId = '') {
 
@@ -249,9 +241,6 @@ final class UIFormulaireActivitesScripts {
                         return;
                     }
 
-                    // 3. Formulaire ouvert directement dans le même onglet.
-                    // On privilégie une URL explicite pour éviter un historique
-                    // vide ou un retour vers une page incorrecte.
                     if (URL_RETOUR) {
 
                         log.info(
@@ -263,7 +252,6 @@ final class UIFormulaireActivitesScripts {
                         return;
                     }
 
-                    // 4. Solution de secours.
                     if (window.history.length > 1) {
                         window.history.back();
                         return;
@@ -272,10 +260,6 @@ final class UIFormulaireActivitesScripts {
                     log.warn('Aucune destination de retour disponible.');
                     fermetureEnCours = false;
                 }
-
-                // ==================================================
-                // COMPTEURS
-                // ==================================================
 
                 function mettreAJourCompteurModification() {
 
@@ -334,9 +318,6 @@ final class UIFormulaireActivitesScripts {
                     elements.nombre.textContent = activites.length;
                 }
 
-                // ==================================================
-                // CRÉATION D'UNE ACTIVITÉ
-                // ==================================================
 
                 function creerActivite() {
 
@@ -443,13 +424,8 @@ final class UIFormulaireActivitesScripts {
                     mettreAJourNumerotation();
                 }
 
-                // ==================================================
-                // VALIDATION IDENTIFIANT PROJET
-                // ==================================================
-
              function validerProjetIdClient(valeur) {
 
-    // Vérification exacte : 11 caractères numériques.
     if (valeur.length !== 11
             || !Array.from(valeur).every(
                     caractere => caractere >= '0' && caractere <= '9'
@@ -539,10 +515,6 @@ final class UIFormulaireActivitesScripts {
 
                     return activites;
                 }
-
-                // ==================================================
-                // REQUÊTE HTTP
-                // ==================================================
 
                 async function envoyerRequete(methode, donnees) {
 
@@ -640,10 +612,6 @@ final class UIFormulaireActivitesScripts {
                     return resultat;
                 }
 
-                // ==================================================
-                // ENREGISTREMENT : AJOUT
-                // ==================================================
-
                 async function enregistrerAjout() {
 
                     const projetId = validerProjetId();
@@ -668,10 +636,6 @@ final class UIFormulaireActivitesScripts {
                         nombre: activites.length
                     };
                 }
-
-                // ==================================================
-                // ENREGISTREMENT : MODIFICATION
-                // ==================================================
 
                 async function enregistrerModification() {
 
@@ -723,10 +687,6 @@ final class UIFormulaireActivitesScripts {
                         nombre: 1
                     };
                 }
-
-                // ==================================================
-                // SOUMISSION DU FORMULAIRE
-                // ==================================================
 
                 async function enregistrer(event) {
 
@@ -788,10 +748,6 @@ final class UIFormulaireActivitesScripts {
                         soumissionEnCours = false;
                     }
                 }
-
-                // ==================================================
-                // ÉVÉNEMENTS
-                // ==================================================
 
                 elements.formulaire.addEventListener(
                     'submit',

@@ -20,7 +20,6 @@ public class UIFicheConformite {
 
         StringBuilder sb = new StringBuilder();
 
-        // ==================== HEAD ====================
         sb.append("<!DOCTYPE html>");
         sb.append("<html lang='fr'>");
         sb.append("<head>");
@@ -38,7 +37,6 @@ public class UIFicheConformite {
         sb.append("</style>");
         sb.append("</head><body>");
 
-        // ==================== CONTENU ====================
         sb.append("<div class='page-container' id='ficheCapture'>");
 
         sb.append("<div class='header-wrapper'>");
@@ -206,12 +204,10 @@ public class UIFicheConformite {
         sb.append("</div>"); // fiche-container
         sb.append("</div>"); // page-container
 
-        // ==================== FOOTER ====================
         sb.append("<footer class='footer-officiel'>");
         sb.append(DocumentFooter.buildHTML(NullSafe.str(guide.getNumeroRequisition())));
         sb.append("</footer>");
 
-        // ==================== BOUTONS ====================
         sb.append("<div class='actions-bar no-print'>");
         sb.append("<button type='button' onclick='window.print()' class='btn-print'>🖨️ Imprimer</button>");
         sb.append("<button type='button' id='btnPdf' class='btn-pdf'>📄 Télécharger PDF</button>");
@@ -228,9 +224,7 @@ public class UIFicheConformite {
         return sb.toString();
     }
 
-    // ============================================================
-    //  SCRIPT : génération PDF + impression auto sur /print/
-    // ============================================================
+
     private static String getPdfScript(String nomFichier) {
         return """
             (function () {
@@ -284,16 +278,13 @@ public class UIFicheConformite {
         """.replace("__NOM__", nomFichier);
     }
 
-    // Nom de fichier sûr : lettres, chiffres, tiret et underscore uniquement
+
     private static String nomFichier(String numeroRequisition) {
         String base = NullSafe.str(numeroRequisition).replaceAll("[^A-Za-z0-9_-]", "_");
         if (base.isBlank()) base = "fiche";
         return "Fiche_conformite_" + base;
     }
 
-    // ============================================================
-    //  LIGNE DE PIÈCE
-    // ============================================================
     private static String lignePieceImprimable(PieceJustificative p) {
         if (p == null) return "";
         String libelle = NullSafe.str(p.getLibelle());
@@ -398,7 +389,6 @@ public class UIFicheConformite {
                 letter-spacing: 0.3px;
             }
 
-            /* ============ TABLEAU IDENTIFICATION ============ */
             .info-table {
                 width: 100%;
                 border-collapse: collapse;
@@ -463,7 +453,7 @@ public class UIFicheConformite {
                 text-align: center;
             }
 
-            /* ============ TYPE D'AUTORISATION ============ */
+
             .type-autorisation {
                 display: flex;
                 justify-content: space-between;
@@ -473,7 +463,7 @@ public class UIFicheConformite {
                 color: var(--color-text-primary);
             }
 
-            /* ============ CONCLUSION ============ */
+
             .conclusion {
                 display: flex;
                 align-items: center;
@@ -494,7 +484,6 @@ public class UIFicheConformite {
                 font-size: 11.5px;
             }
 
-            /* ============ OBSERVATIONS ============ */
             .observations {
                 border: 1px solid var(--color-text-primary);
                 padding: 8px;
@@ -516,7 +505,7 @@ public class UIFicheConformite {
                 white-space: pre-wrap;
             }
 
-            /* ============ SIGNATURES ============ */
+
             .signatures {
                 display: flex;
                 gap: 15px;
@@ -565,7 +554,6 @@ public class UIFicheConformite {
                 height: 0;
             }
 
-            /* ============ FOOTER & ACTIONS ============ */
             .footer-officiel {
                 position: fixed;
                 bottom: 60px;
@@ -671,7 +659,6 @@ public class UIFicheConformite {
             .pdf-mode .footer-officiel,
             .pdf-mode .actions-bar { display: none !important; }
 
-            /* ==================== IMPRESSION — palette LIGHT forcée ==================== */
             @media print {
                 :root {
                     --color-text-primary: #000;

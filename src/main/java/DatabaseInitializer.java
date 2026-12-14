@@ -37,70 +37,70 @@ public final class DatabaseInitializer {
             user.setMotDePasse(ADMIN_PASSWORD);
 
             Acces acces = Acces.creerAdministrateur(ADMIN_EMAIL);
-            AccesData accesData;
 
-            try {
-                accesData = new AccesData();
-                accesData.migrerTable();
-            } catch (RuntimeException e) {
-                LOGGER.log(
-                        Level.SEVERE,
-                        "Impossible de préparer les permissions "
-                        + "du premier administrateur.",
-                        e);
-                return;
-            }
-
-            UserService userService = new UserService();
-            boolean utilisateurCree;
-
-            try {
-                utilisateurCree = userService.createUser(user);
-            } catch (RuntimeException e) {
-                LOGGER.log(
-                        Level.SEVERE,
-                        "Erreur pendant la création du premier utilisateur.",
-                        e);
-                return;
-            }
-
-            if (!utilisateurCree) {
-                LOGGER.severe("Échec de création du premier administrateur.");
-                return;
-            }
-
-            boolean accesCree;
-            try {
-                accesCree = accesData.create(acces);
-            } catch (RuntimeException e) {
-                LOGGER.log(
-                        Level.SEVERE,
-                        "Erreur pendant la création des permissions.",
-                        e);
-                accesCree = false;
-            }
-
-            if (!accesCree) {
-                LOGGER.severe(
-                        "Échec de création des permissions. "
-                        + "Suppression du compte administrateur.");
+            try (AccesData accesData = new AccesData()) {
                 try {
-                    userData.delete(ADMIN_EMAIL);
-                } catch (RuntimeException cleanupEx) {
+                    accesData.migrerTable();
+                } catch (RuntimeException e) {
                     LOGGER.log(
-                            Level.WARNING,
-                            "Nettoyage impossible après échec d'attribution des permissions.",
-                            cleanupEx);
+                            Level.SEVERE,
+                            "Impossible de préparer les permissions "
+                            + "du premier administrateur.",
+                            e);
+                    return;
                 }
-                return;
-            }
 
-            LOGGER.info("================================================");
-            LOGGER.info("PREMIER ADMINISTRATEUR DASIP CRÉÉ AVEC SUCCÈS");
-            LOGGER.info("Email : " + ADMIN_EMAIL);
-            LOGGER.info("Rôle : ADMINISTRATEUR");
-            LOGGER.info("Permissions : toutes les permissions disponibles");
-            LOGGER.info("================================================");
+                UserService userService = new UserService();
+                boolean utilisateurCree;
+
+                try {
+                    utilisateurCree = userService.createUser(user);
+                } catch (RuntimeException e) {
+                    LOGGER.log(
+                            Level.SEVERE,
+                            "Erreur pendant la création du premier utilisateur.",
+                            e);
+                    return;
+                }
+
+                if (!utilisateurCree) {
+                    LOGGER.severe("Échec de création du premier administrateur.");
+                    return;
+                }
+
+                boolean accesCree;
+                try {
+                    accesCree = accesData.create(acces);
+                } catch (RuntimeException e) {
+                    LOGGER.log(
+                            Level.SEVERE,
+                            "Erreur pendant la création des permissions.",
+                            e);
+                    accesCree = false;
+                }
+
+                if (!accesCree) {
+                    LOGGER.severe(
+                            "Échec de création des permissions. "
+                            + "Suppression du compte administrateur.");
+                    try {
+                        userData.delete(ADMIN_EMAIL);
+                    } catch (RuntimeException cleanupEx) {
+                        LOGGER.log(
+                                Level.WARNING,
+                                "Nettoyage impossible après échec d'attribution des permissions.",
+                                cleanupEx);
+                    }
+                    return;
+                }
+
+                LOGGER.info("================================================");
+                LOGGER.info("PREMIER ADMINISTRATEUR DASIP CRÉÉ AVEC SUCCÈS");
+                LOGGER.info("Email : " + ADMIN_EMAIL);
+                LOGGER.info("Rôle : ADMINISTRATEUR");
+                LOGGER.info("Permissions : toutes les permissions disponibles");
+                LOGGER.info("================================================");
+            }
         }
     }
 }

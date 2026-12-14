@@ -119,8 +119,6 @@ public class DashboardReamenagementServlet extends HttpServlet {
                 filtres.add(r);
             }
 
-            // ---------- Agrégation par ministère ----------
-            // On agrège cédé/reçu par code ministère, et on garde le détail par ministère.
             Map<String, UIDashboardReamenagement.MinRow> map = new LinkedHashMap<>();
             Map<String, List<UIDashboardReamenagement.DetailRow>> details = new LinkedHashMap<>();
 
@@ -164,8 +162,6 @@ public class DashboardReamenagementServlet extends HttpServlet {
                     details.computeIfAbsent(codeS, k -> new ArrayList<>()).add(det);
                     totalCede += m;
                 }
-
-                // Côté destination (reçu) — éviter double comptage si INTRA même ministère
                 if (!codeD.isEmpty() && !codeD.equals(codeS)) {
                     minsConcernes.add(codeD);
                     UIDashboardReamenagement.MinRow row = map.computeIfAbsent(codeD,
@@ -199,8 +195,6 @@ public class DashboardReamenagementServlet extends HttpServlet {
                 row.net = row.recu - row.cede;
                 row.ratio = row.allocations > 0 ? (row.cede + row.recu) * 100.0 / row.allocations : 0;
                 if (row.nbIntra + row.nbInter > row.nbTransferts) {
-                    // cas INTRA même ministère : nbTransferts a été incrémenté 2x côté source/dest
-                    // on garde le max cohérent
                 }
             }
 

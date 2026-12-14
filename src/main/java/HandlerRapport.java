@@ -77,8 +77,9 @@ public class HandlerRapport extends HttpServlet {
             return;
         }
 
-        try (Connection connection = DatabaseConnection.getInstance().getConnection()) {
-            Acces acces = new AccesData(connection).read(utilisateur.getEmail().trim());
+        try (Connection connection = DatabaseConnection.getInstance().getConnection();
+             AccesData accesData = new AccesData(connection)) {
+            Acces acces = accesData.read(utilisateur.getEmail().trim());
             if (acces == null || !acces.isAccesConnexion() || acces.getModules() == null
                     || !AccesPermissions.has(
                             acces.getModules().getModuleRapportDasipAccess(), "read")) {

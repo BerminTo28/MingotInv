@@ -23,9 +23,9 @@ public class InvestissementDataOther {
     protected static final int QUERY_TIMEOUT_SEC = 30;
 
     protected static final String COLONNES =
-            "id, exerciceFiscal, departement, projetId, libelle, grandChantier, "
-        + "chapitre, section, programme, pouvoir, secteur, entite, "
-        + "ttAllocations, alineaId, dureeProjet, bailleur, activite, importedBy, coutAnnuel, projetNomYear";
+        "id, exerciceFiscal, departement, projetId, libelle, grandChantier, "
+    + "chapitre, section, programme, pouvoir, secteur, entite, "
+    + "ttAllocations, alineaId, dureeProjet, bailleur, activite, importedBy, coutAnnuel, projetNomYear";
 
     private static final String TABLE_PROJETS = "projets";
     private static final String COLONNES_ALINEA_PROJETS =

@@ -281,8 +281,8 @@ public class HandlerTechnicienDossiers extends HttpServlet {
 
         Acces acces = (Acces) session.getAttribute(SESS_ACCES);
         if (acces == null) {
-            try {
-                acces = new AccesData().read(user.getEmail());
+            try (AccesData accesData = new AccesData()) {
+                acces = accesData.read(user.getEmail());
                 if (acces != null) session.setAttribute(SESS_ACCES, acces);
             } catch (RuntimeException e) {
                 LOGGER.log(Level.SEVERE, "Erreur chargement permissions", e);

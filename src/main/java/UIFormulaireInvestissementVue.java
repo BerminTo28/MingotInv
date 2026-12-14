@@ -24,7 +24,9 @@ final class UIFormulaireInvestissementVue {
             HttpServletRequest request,
             boolean isEdit,
             Investissement p,
-            long coutProjet,
+            long coutAnnuel,
+            String exercice,
+            Map<String, Long> coutsAnnuelsParActivite,
             boolean projetExisteInitial,
             List<Bailleurs> tousLesBailleurs,
             List<ActiviteMontant> activites,
@@ -39,6 +41,9 @@ final class UIFormulaireInvestissementVue {
         }
         if (activites == null) {
             activites = new ArrayList<>();
+        }
+        if (coutsAnnuelsParActivite == null) {
+            coutsAnnuelsParActivite = new LinkedHashMap<>();
         }
 
         String ctx = request.getContextPath();
@@ -73,6 +78,8 @@ final class UIFormulaireInvestissementVue {
         final int alineaNumDefaut = p.getAlineaId() > 0
                 ? p.getAlineaId()
                 : ALINEA_DEFAUT;
+
+        final String exerciceAffiche = safe(exercice).trim();
 
         NumberFormat nf = nf();
 
@@ -131,7 +138,7 @@ final class UIFormulaireInvestissementVue {
         }
 
         // =====================================================
-        // 1. INFORMATIONS GÉNÉRALES (sans « Activité principale »)
+        // 1. INFORMATIONS GÉNÉRALES
         // =====================================================
         out.println("<fieldset class=\"section-center\">");
         out.println("<legend>1. Informations générales</legend>");
@@ -223,19 +230,19 @@ final class UIFormulaireInvestissementVue {
         out.println("<div class=\"form-group\">");
         out.println("<label>Pouvoir *</label>");
         out.println("<input type=\"text\" id=\"pouvoirInput\" value=\""
-                + esc(str(p.getPouvoir())) + "\" readonly>");
+                + esc(String.valueOf(p.getPouvoir())) + "\" readonly>");
         out.println("</div>");
 
         out.println("<div class=\"form-group\">");
         out.println("<label>Secteur *</label>");
         out.println("<input type=\"text\" id=\"secteurInput\" value=\""
-                + esc(str(p.getSecteur())) + "\" readonly>");
+                + esc(String.valueOf(p.getSecteur())) + "\" readonly>");
         out.println("</div>");
 
         out.println("<div class=\"form-group span-2\">");
         out.println("<label>Entité / Ministère *</label>");
         out.println("<input type=\"text\" id=\"entiteInput\" value=\""
-                + esc(str(p.getEntite())) + "\" readonly>");
+                + esc(String.valueOf(p.getEntite())) + "\" readonly>");
         out.println("</div>");
 
         String pid = p.getProjetId();
@@ -273,8 +280,8 @@ final class UIFormulaireInvestissementVue {
         out.println("<div class=\"info-financiere\">");
         out.println("<strong>Règle financière :</strong> la somme des montants "
                 + "alloués pour une activité, tous bailleurs confondus, ne doit "
-                + "pas dépasser le coût de référence de cette activité. Le coût "
-                + "de l'activité est affiché en lecture seule.");
+                + "pas dépasser le coût annuel de cette activité. Le coût "
+                + "annuel de l'activité est affiché en lecture seule.");
         out.println("</div>");
 
         out.println("<div class=\"bailleurs-scroll\">");
@@ -282,7 +289,7 @@ final class UIFormulaireInvestissementVue {
         out.println("<div class=\"bailleurs-header\">");
         out.println("<span>Alinéa</span>");
         out.println("<span>Activité</span>");
-        out.println("<span>Coût de l'activité</span>");
+        out.println("<span>Coût annuel de l'activité</span>");
         out.println("<span>Bailleur</span>");
         out.println("<span>Montant alloué</span>");
         out.println("<span>Solde</span>");
@@ -293,6 +300,7 @@ final class UIFormulaireInvestissementVue {
 
         if (bailleursInit.isEmpty()) {
             printLigneBailleur(out, bailleursDisponibles, activites,
+                    coutsAnnuelsParActivite,
                     ALINEA_DEFAUT, activiteDefaut, "", 0L);
         } else {
             for (BailleurMontant bm : bailleursInit) {
@@ -301,6 +309,7 @@ final class UIFormulaireInvestissementVue {
                         ? bm.getAlineaNum()
                         : alineaNumDefaut;
                 printLigneBailleur(out, bailleursDisponibles, activites,
+                        coutsAnnuelsParActivite,
                         num, activiteDefaut,
                         safe(bm.getSigleBailleur()), bm.getMontant());
             }
@@ -329,16 +338,21 @@ final class UIFormulaireInvestissementVue {
         out.println("</fieldset>");
 
         // =====================================================
-        // 4. COÛT TOTAL DU PROJET
+        // 4. COÛT ANNUEL DU PROJET
         // =====================================================
         out.println("<fieldset class=\"section-center\">");
-        out.println("<legend>4. Coût total du projet</legend>");
+        out.println("<legend>4. Coût annuel du projet</legend>");
         out.println("<div class=\"form-grid\">");
 
         out.println("<div class=\"form-group span-2\">");
-        out.println("<label>Coût total du projet (lecture seule)</label>");
-        out.println("<input type=\"text\" id=\"coutProjetInput\" value=\""
-                + esc(nf.format(coutProjet)) + "\" readonly>");
+        out.println("<label>Coût annuel du projet (lecture seule)</label>");
+        out.println("<input type=\"text\" id=\"coutAnnuelInput\" value=\""
+                + esc(nf.format(coutAnnuel)) + "\" readonly>");
+        out.println("<small class=\"status-neutral\">"
+                + (exerciceAffiche.isEmpty()
+                    ? "Exercice non défini : coût annuel indisponible."
+                    : "Exercice : " + esc(exerciceAffiche))
+                + "</small>");
         out.println("</div>");
 
         out.println("</div>");
@@ -372,16 +386,21 @@ final class UIFormulaireInvestissementVue {
                 projetExisteInitial,
                 safe(p.getProjetId()).trim(),
                 bailleursDisponibles,
-                activites
+                activites,
+                coutsAnnuelsParActivite
         );
 
         out.println("</body></html>");
     }
 
+    // ============================================================
+    // LIGNE BAILLEUR — coût ANNUEL (fallback plafond si absent)
+    // ============================================================
     private static void printLigneBailleur(
             PrintWriter out,
             Map<String, String> bailleursDisponibles,
             List<ActiviteMontant> activites,
+            Map<String, Long> coutsAnnuelsParActivite,
             int alineaNum,
             String activiteSelectionnee,
             String sigleSelectionne,
@@ -405,7 +424,7 @@ final class UIFormulaireInvestissementVue {
                 + "data-label=\"Alinéa\" "
                 + "inputmode=\"numeric\" required>");
 
-        // Activité
+        // Activité — data-cout = coût annuel (ou plafond en fallback)
         out.println("<select class=\"activite-select\" "
                 + "name=\"activite_0\" data-label=\"Activité\" required>");
         out.println("<option value=\"\">"
@@ -415,19 +434,30 @@ final class UIFormulaireInvestissementVue {
                 if (act == null) continue;
                 String nomAct = safe(act.getNom()).trim();
                 if (nomAct.isEmpty()) continue;
+
+                long coutAnnuelAct = 0L;
+                Long v = coutsAnnuelsParActivite.get(
+                        nomAct.toLowerCase(Locale.ROOT));
+                if (v != null) {
+                    coutAnnuelAct = v;
+                } else {
+                    // Fallback : plafond de l'activité
+                    coutAnnuelAct = act.getMontant();
+                }
+
                 boolean selected = nomAct.equalsIgnoreCase(actSel);
                 out.println("<option value=\"" + esc(nomAct)
-                        + "\" data-cout=\"" + act.getMontant() + "\""
+                        + "\" data-cout=\"" + coutAnnuelAct + "\""
                         + (selected ? " selected" : "")
                         + ">" + esc(nomAct) + "</option>");
             }
         }
         out.println("</select>");
 
-        // Coût de l'activité (LECTURE SEULE)
+        // Coût annuel de l'activité (LECTURE SEULE)
         out.println("<input type=\"text\" class=\"activite-cout\" "
                 + "value=\"\" readonly tabindex=\"-1\" "
-                + "data-label=\"Coût de l'activité\">");
+                + "data-label=\"Coût annuel de l'activité\">");
 
         // Bailleur
         out.println("<select class=\"bailleur-select\" "
@@ -470,6 +500,9 @@ final class UIFormulaireInvestissementVue {
         out.println("</div>");
     }
 
+    // ============================================================
+    // STYLES
+    // ============================================================
     private static void printStyles(PrintWriter out, ThemeDefined theme) {
 
         String bgPage      = theme.get("background");
@@ -607,7 +640,6 @@ final class UIFormulaireInvestissementVue {
             .span-2 { grid-column: span 2; }
             .span-3 { grid-column: span 3; }
 
-            /* CHAMPS CENTRÉS */
             .form-group input,
             .form-group select {
                 width: 100%;
@@ -656,12 +688,6 @@ final class UIFormulaireInvestissementVue {
                 line-height: 1.7;
                 text-align: center;
             }
-
-            /* ============================================================
-               TABLEAU DES BAILLEURS — RESPONSIVE
-               Desktop : grille 7 colonnes
-               Tablette / mobile : cartes empilées avec libellés data-label
-               ============================================================ */
 
             .bailleurs-scroll {
                 width: 100%;
@@ -862,16 +888,10 @@ final class UIFormulaireInvestissementVue {
                 background: color-mix(in srgb, var(--danger) 12%, transparent);
             }
 
-            /* ============================================================
-               RESPONSIVE
-               ============================================================ */
-
-            /* Tablette large : 2 colonnes dans les grilles de formulaire */
             @media (max-width: 1050px) {
                 .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             }
 
-            /* Tablette / mobile : tableau → cartes empilées */
             @media (max-width: 900px) {
 
                 .bailleurs-scroll {
@@ -915,7 +935,6 @@ final class UIFormulaireInvestissementVue {
                 }
             }
 
-            /* Mobile : tout en une colonne */
             @media (max-width: 600px) {
                 body { padding: 4px; }
                 .container { padding: 10px; border-radius: 8px; }
@@ -943,6 +962,9 @@ final class UIFormulaireInvestissementVue {
         out.println("</style>");
     }
 
+    // ============================================================
+    // UTILITAIRES
+    // ============================================================
     static Map<String, String> dedoublonnerBailleurs(
             List<Bailleurs> liste) {
 
@@ -960,7 +982,6 @@ final class UIFormulaireInvestissementVue {
         return map;
     }
 
-
     private static NumberFormat nf() {
         NumberFormat nf = NumberFormat.getInstance(Locale.US);
         nf.setMinimumFractionDigits(2);
@@ -970,10 +991,6 @@ final class UIFormulaireInvestissementVue {
     }
 
     static String safe(String s) { return s == null ? "" : s; }
-
-    private static String str(Object o) {
-        return o == null ? "" : String.valueOf(o);
-    }
 
     static String esc(String s) {
         if (s == null) return "";
